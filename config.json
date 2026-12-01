@@ -1,0 +1,40 @@
+{
+  "slack": {
+    "read_token_env": "SLACK_READ_TOKEN",
+    "send_token_env": "SLACK_SEND_TOKEN",
+    "channel_id": "C058U2VNY2F",
+    "admin_user_id": "U0BU64R6VFH",
+    "poll_interval_seconds": 300,
+    "attach_markdown_file": true
+  },
+  "agent": {
+    "order": [
+      "antigravity",
+      "claude"
+    ],
+    "timeout_seconds": 1800,
+    "no_model_alert_cooldown_seconds": 3600,
+    "claude": {
+      "enabled": true,
+      "bin_path": "/Users/nexusfrontiertech/.local/bin/claude",
+      "model": "sonnet",
+      "effort": "medium"
+    },
+    "antigravity": {
+      "enabled": true,
+      "bin_path": "/Users/nexusfrontiertech/.local/bin/agy",
+      "model": "gemini-3.8-flash-medium",
+      "effort": "medium"
+    }
+  },
+  "workspaces": {
+    "backend": "/Users/nexusfrontiertech/projects/gap-web-backend",
+    "frontend": "/Users/nexusfrontiertech/projects/gap-web-frontend"
+  },
+  "investigation": {
+    "max_steps": 15
+  },
+  "llm": {
+    "gemini_model": "gemini-2.5-flash-lite"
+  }
+}

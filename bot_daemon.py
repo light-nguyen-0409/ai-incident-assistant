@@ -1,0 +1,171 @@
+import os
+import time
+import json
+import argparse
+from typing import Dict, Any
+
+from slack_client import SlackClient
+from cli_agents import AgentChain, NoModelAvailableError, build_agent_chain
+from notifier import send_issue_report, send_no_model_alert
+
+def load_config(config_path: str) -> Dict[str, Any]:
+    if not os.path.exists(config_path):
+        raise FileNotFoundError(f"Không tìm thấy config tại: {config_path}")
+    with open(config_path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+def load_state(state_path: str) -> Dict[str, Any]:
+    if os.path.exists(state_path):
+        try:
+            with open(state_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {
+        "last_seen_ts": 0.0,
+        "processed_ids": []
+    }
+
+def save_state(state_path: str, state: Dict[str, Any]) -> None:
+    # Giữ tối đa 200 ID gần nhất để tránh file phình to
+    if len(state["processed_ids"]) > 200:
+        state["processed_ids"] = state["processed_ids"][-200:]
+    with open(state_path, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2)
+
+def run_triage_cycle(
+    slack: SlackClient,
+    chain: AgentChain,
+    config: Dict[str, Any],
+    state: Dict[str, Any],
+    state_path: str,
+) -> int:
+    channel_id = config["slack"]["channel_id"]
+    admin_id = config["slack"]["admin_user_id"]
+    attach_md = config.get("slack", {}).get("attach_markdown_file", True)
+    alert_cooldown = config.get("agent", {}).get("no_model_alert_cooldown_seconds", 3600)
+    last_seen_ts = state.get("last_seen_ts", 0.0)
+
+    # Lấy tin nhắn mới từ channel (đã sắp xếp cũ -> mới)
+    messages = slack.get_channel_history(
+        channel_id=channel_id,
+        oldest=last_seen_ts if last_seen_ts > 0 else None,
+        limit=20
+    )
+
+    if not messages:
+        return 0
+
+    issues_found = 0
+    newest_ts = last_seen_ts
+
+    for msg in messages:
+        ts_str = msg.get("ts", "0")
+        try:
+            ts = float(ts_str)
+        except ValueError:
+            continue
+
+        if ts <= last_seen_ts or ts_str in state["processed_ids"]:
+            continue
+
+        text = msg.get("text", "").strip()
+        user_id = msg.get("user", "")
+
+        # Bỏ qua tin nhắn trống
+        if not text:
+            state["processed_ids"].append(ts_str)
+            newest_ts = max(newest_ts, ts)
+            continue
+
+        sender_name = slack.get_user_name(user_id)
+        print(f"\n[Incoming Message] [{sender_name}]: {text[:80]}...")
+
+        try:
+            res = chain.triage_and_investigate(sender_name, text)
+        except NoModelAvailableError as e:
+            print(f" -> 🚫 Không có model khả dụng: {e}")
+            now = time.time()
+            if now - state.get("last_no_model_alert_ts", 0) >= alert_cooldown:
+                if send_no_model_alert(slack, admin_id, sender_name, text, e.failures):
+                    state["last_no_model_alert_ts"] = now
+            else:
+                print(" -> (Đã cảnh báo gần đây, bỏ qua gửi lại để tránh spam)")
+            # Dừng chu kỳ, KHÔNG đánh dấu tin nhắn này đã xử lý để thử lại ở chu kỳ sau
+            break
+
+        state.pop("last_no_model_alert_ts", None)
+        is_issue = res["is_issue"]
+        issue_info = res["issue_info"]
+        investigation = res["investigation"]
+        print(f" -> Triage Result ({investigation.get('llm_model')}): is_issue={is_issue}, Project={issue_info.get('project')}, Summary={issue_info.get('summary')}")
+
+        if is_issue:
+            issues_found += 1
+            print(f" -> 🚨 ISSUE PHÁT HIỆN! Root cause: {(investigation.get('root_cause') or '')[:100]}...")
+            send_issue_report(
+                slack, admin_id, sender_name, ts, text, issue_info, investigation, attach_md=attach_md
+            )
+
+        state["processed_ids"].append(ts_str)
+        newest_ts = max(newest_ts, ts)
+
+    state["last_seen_ts"] = newest_ts
+    save_state(state_path, state)
+    return issues_found
+
+def main():
+    parser = argparse.ArgumentParser(description="Slack Client Issue Triage & Codebase Investigator Bot")
+    parser.add_argument("--once", action="store_true", help="Chạy kiểm tra 1 lần rồi thoát (thích hợp cron/test)")
+    parser.add_argument("--daemon", action="store_true", help="Chạy daemon liên tục theo chu kỳ poll_interval")
+    parser.add_argument("--reset-state", action="store_true", help="Reset state.json để quét lại từ đầu")
+    parser.add_argument("--test", type=str, help="Nhập trực tiếp 1 tin nhắn để test ngay lập tức mà không cần chờ Slack")
+    parser.add_argument("--sender", type=str, default="Simone Blackburn", help="Tên người gửi khi dùng --test")
+    parser.add_argument("--no-slack", action="store_true", help="Không gửi DM khi test")
+    args = parser.parse_args()
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    config_path = os.path.join(base_dir, "config.json")
+    state_path = os.path.join(base_dir, "state.json")
+
+    config = load_config(config_path)
+
+    if args.reset_state and os.path.exists(state_path):
+        os.remove(state_path)
+        print("[Bot] Đã reset state.json.")
+
+    state = load_state(state_path)
+
+    slack = SlackClient()
+    chain = build_agent_chain(config, base_dir)
+
+    channel_name = config["slack"]["channel_id"]
+    poll_interval = config["slack"].get("poll_interval_seconds", 60)
+
+    print(f"=== Slack Issue Triage & Codebase Investigator ===")
+    print(f"Channel giám sát: {channel_name} (gappersonnel-nexus)")
+    print(f"Admin nhận DM: {config['slack']['admin_user_id']} ({slack.get_user_name(config['slack']['admin_user_id'])})")
+    print(f"Workspaces: {list(config.get('workspaces', {}).keys())}")
+    print(f"Model chain: {' -> '.join(a.label for a in chain.agents)} -> Slack alert")
+    print(f"==================================================")
+
+    if args.test:
+        from manual_test import run_manual_test
+        run_manual_test(args.sender, args.test, send_slack=not args.no_slack)
+        return
+
+    if args.once or not args.daemon:
+        print("\n[Mode: Single Run] Đang quét tin nhắn...")
+        found = run_triage_cycle(slack, chain, config, state, state_path)
+        print(f"\n[Xong] Tìm thấy và xử lý {found} sự cố.")
+    else:
+        print(f"\n[Mode: Daemon] Bắt đầu chạy ngầm mỗi {poll_interval}s. Bấm Ctrl+C để dừng.\n")
+        try:
+            while True:
+                run_triage_cycle(slack, chain, config, state, state_path)
+                time.sleep(poll_interval)
+        except KeyboardInterrupt:
+            print("\n[Bot] Đã dừng daemon.")
+
+if __name__ == "__main__":
+    main()

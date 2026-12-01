@@ -1,0 +1,14 @@
+# Secrets
+.env
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Runtime state
+state.json
+
+# OS
+.DS_Store
