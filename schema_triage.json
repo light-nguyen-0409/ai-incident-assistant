@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TriageResult",
+  "type": "object",
+  "properties": {
+    "is_issue": {
+      "type": "boolean",
+      "description": "True nếu tin nhắn là client cần trợ giúp: báo lỗi, sự cố kỹ thuật, phàn nàn hoặc yêu cầu kiểm tra hệ thống. False nếu chỉ là chào hỏi, trao đổi công việc, release note hoặc cuộc trò chuyện thông thường."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Tóm tắt yêu cầu của client bằng Tiếng Việt ngắn gọn (1 câu)."
+    },
+    "project": {
+      "type": "string",
+      "description": "Tên dự án/tính năng liên quan, ví dụ: CRS, MatchMaker, Welfare, Timesheet, Portal..."
+    }
+  },
+  "required": ["is_issue", "summary", "project"]
+}

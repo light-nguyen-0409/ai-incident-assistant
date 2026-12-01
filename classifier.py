@@ -29,18 +29,6 @@ class IssueClassifier:
                         if val:
                             return val
 
-        # 3. config.json
-        config_path = os.path.join(os.path.dirname(__file__), "config.json")
-        if os.path.exists(config_path):
-            try:
-                with open(config_path, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
-                    val = cfg.get("gemini", {}).get("api_key")
-                    if val:
-                        return val.strip()
-            except Exception:
-                pass
-
         return None
 
     def _call_gemini(self, prompt: str) -> Optional[Dict[str, Any]]:

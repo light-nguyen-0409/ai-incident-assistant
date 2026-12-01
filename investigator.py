@@ -23,15 +23,8 @@ class CodebaseInvestigator:
         self.db = DBExecutor()
 
     def _resolve_max_steps(self) -> int:
-        config_path = os.path.join(os.path.dirname(__file__), "config.json")
-        if os.path.exists(config_path):
-            try:
-                with open(config_path, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
-                    return int(cfg.get("investigation", {}).get("max_steps", 15))
-            except Exception:
-                pass
-        return 15
+        from config import env_int
+        return env_int("INVESTIGATION_MAX_STEPS", 15)
 
     def _resolve_key(self, env_name: str) -> Optional[str]:
         key = os.environ.get(env_name)
@@ -48,16 +41,6 @@ class CodebaseInvestigator:
                         if val:
                             return val
 
-        config_path = os.path.join(os.path.dirname(__file__), "config.json")
-        if os.path.exists(config_path):
-            try:
-                with open(config_path, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
-                    val = cfg.get("gemini", {}).get("api_key")
-                    if val:
-                        return val.strip()
-            except Exception:
-                pass
         return None
 
     def _load_support_runbook(self) -> str:

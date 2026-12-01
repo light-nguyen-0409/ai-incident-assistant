@@ -5,9 +5,10 @@ import json
 import argparse
 from typing import Optional, Dict, Any, List
 
+from config import load_config
 from slack_client import SlackClient
 from cli_agents import NoModelAvailableError, build_agent_chain
-from notifier import send_issue_report, send_no_model_alert
+from notifier import send_issue_report, send_no_model_alert, send_processing_ack, finish_processing_ack
 
 SAMPLE_MESSAGES = [
     {
@@ -34,9 +35,7 @@ def run_manual_test(
     send_slack: bool = True,
 ):
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    config_path = os.path.join(base_dir, "config.json")
-    with open(config_path, "r", encoding="utf-8") as f:
-        config = json.load(f)
+    config = load_config()
 
     admin_id = config["slack"]["admin_user_id"]
     slack = SlackClient()
@@ -49,14 +48,27 @@ def run_manual_test(
     print(text)
     print("=" * 65)
 
-    print("\n[Agent] Đang thực hiện triage & điều tra codebase tự động...")
-    t0 = time.time()
+    ack_ref = None
     try:
+        print("\n[Bước 1] Đang phân loại tin nhắn...")
+        triage = chain.triage(sender, text)
+        print(f" -> is_issue={triage['is_issue']} ({triage.get('llm_model')}, {triage.get('elapsed', 0):.1f}s): {triage.get('summary')}")
+        if not triage["is_issue"]:
+            print("\n🟢 KẾT LUẬN: Tin nhắn này không phải yêu cầu trợ giúp. Bot bỏ qua không gửi cảnh báo.")
+            return
+        if send_slack:
+            print("\n[Bước 2] Gửi thông báo 'đang xử lý' vào Slack DM...")
+            ack_ref = send_processing_ack(slack, admin_id, sender, text, triage)
+
+        print("\n[Bước 3] Đang điều tra codebase / DB tự động...")
+        t0 = time.time()
         res = chain.triage_and_investigate(sender, text)
     except NoModelAvailableError as e:
         print(f"\n🚫 KHÔNG CÓ MODEL KHẢ DỤNG: {e}")
         if send_slack:
             send_no_model_alert(slack, admin_id, sender, text, e.failures)
+            if ack_ref:
+                finish_processing_ack(slack, ack_ref, sender, text, triage, "⚠️ _Dừng: không có model khả dụng._")
         return
     t1 = time.time()
 
@@ -69,6 +81,8 @@ def run_manual_test(
     print(f" -> Tóm tắt sự cố: {issue_info.get('summary')}")
 
     if not is_issue:
+        if ack_ref:
+            finish_processing_ack(slack, ack_ref, sender, text, triage, "ℹ️ _Sau khi điều tra sâu, kết luận đây không phải sự cố cần xử lý._")
         print("\n🟢 KẾT LUẬN: Tin nhắn này không phải lỗi của client (cuộc họp / chit-chat / thông báo). Bot bỏ qua không gửi cảnh báo.")
         return
 
@@ -96,10 +110,15 @@ def run_manual_test(
             print(f"  {idx}. {step}")
 
     if send_slack:
-        print("\n[Bước 3] Đang gửi báo cáo vào Slack DM của bạn...")
-        send_issue_report(
+        print("\n[Bước 4] Đang gửi báo cáo vào Slack DM của bạn...")
+        sent = send_issue_report(
             slack, admin_id, sender, time.time(), text, issue_info, investigation,
             attach_md=True, filename_prefix="manual_test"
+        )
+        finish_processing_ack(
+            slack, ack_ref, sender, text, triage,
+            f"✅ _Đã phân tích xong sau {(t1 - t0) / 60:.1f} phút. Báo cáo chi tiết ở tin nhắn bên dưới._" if sent
+            else "❌ _Phân tích xong nhưng gửi báo cáo thất bại._",
         )
 
 def main():

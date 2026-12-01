@@ -279,6 +279,29 @@ class SlackClient:
 
         return False
 
+    def post_dm(self, user_id: str, text: str, mention: bool = True) -> Optional[Dict[str, str]]:
+        """Gửi DM text đơn giản, trả về {"channel", "ts"} để có thể cập nhật lại tin nhắn sau (chat.update)."""
+        dm_channel_id = self.open_dm(user_id)
+        if not dm_channel_id:
+            return None
+        payload = {"channel": dm_channel_id, "text": f"<@{user_id}> {text}" if mention else text}
+        res = self._api_call("chat.postMessage", token=self.send_token, data=payload, is_json=True)
+        if not res.get("ok"):
+            print(f"[SlackClient] Lỗi gửi DM đến {user_id}: {res.get('error')}")
+            return None
+        return {"channel": res.get("channel", dm_channel_id), "ts": res.get("ts", "")}
+
+    def update_message(self, channel_id: str, ts: str, text: str) -> bool:
+        """Sửa nội dung tin nhắn bot đã gửi trước đó."""
+        res = self._api_call(
+            "chat.update", token=self.send_token,
+            data={"channel": channel_id, "ts": ts, "text": text}, is_json=True,
+        )
+        if not res.get("ok"):
+            print(f"[SlackClient] Lỗi cập nhật tin nhắn {ts}: {res.get('error')}")
+            return False
+        return True
+
     def upload_file(
         self,
         target_id: str,

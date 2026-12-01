@@ -1,5 +1,5 @@
 import time
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Optional, Tuple
 
 from slack_client import SlackClient
 from slack_formatter import SlackMessageFormatter
@@ -54,6 +54,56 @@ def send_issue_report(
             initial_comment="📄 Toàn bộ tài liệu phân tích kỹ thuật chi tiết (.md):",
         )
     return True
+
+
+def _quote(text: str, limit: int = 300) -> str:
+    snippet = text[:limit] + ("…" if len(text) > limit else "")
+    return "> " + snippet.replace("\n", "\n> ")
+
+
+def _ack_text(sender_name: str, raw_message: str, triage: Dict[str, Any], status_line: str) -> str:
+    return "\n".join([
+        f"🆘 *Client cần trợ giúp* — từ *{sender_name}* (`{triage.get('project', 'CRS')}`)",
+        f"*Tóm tắt:* {triage.get('summary') or '(chưa có)'}",
+        _quote(raw_message),
+        "",
+        status_line,
+    ])
+
+
+def send_processing_ack(
+    slack: SlackClient,
+    admin_id: str,
+    sender_name: str,
+    raw_message: str,
+    triage: Dict[str, Any],
+) -> Optional[Dict[str, str]]:
+    """Báo ngay qua Slack DM: bot đã nhận yêu cầu trợ giúp của client và đang phân tích.
+    Trả về {"channel", "ts"} để cập nhật trạng thái sau khi xong."""
+    status = f"⏳ _Đang phân tích & trace code/DB bằng {triage.get('llm_model', 'agent')}… (bắt đầu {time.strftime('%H:%M:%S')}). Báo cáo sẽ được gửi khi hoàn tất._"
+    ref = slack.post_dm(admin_id, _ack_text(sender_name, raw_message, triage, status))
+    print(f" -> {'✅ Đã gửi' if ref else '❌ Gửi thất bại'} thông báo 'đang xử lý' qua Slack.")
+    if ref:
+        ref["admin_id"] = admin_id
+    return ref
+
+
+def finish_processing_ack(
+    slack: SlackClient,
+    ack_ref: Optional[Dict[str, Any]],
+    sender_name: str,
+    raw_message: str,
+    triage: Dict[str, Any],
+    status_line: str,
+) -> None:
+    """Cập nhật tin 'đang xử lý' sang trạng thái cuối (xong / lỗi / không phải issue)."""
+    if not ack_ref or not ack_ref.get("channel") or not ack_ref.get("ts"):
+        return
+    mention = f"<@{ack_ref['admin_id']}> " if ack_ref.get("admin_id") else ""
+    slack.update_message(
+        ack_ref["channel"], ack_ref["ts"],
+        mention + _ack_text(sender_name, raw_message, triage, status_line),
+    )
 
 
 _STATUS_LABEL = {

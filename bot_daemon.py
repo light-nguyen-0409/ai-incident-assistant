@@ -4,15 +4,10 @@ import json
 import argparse
 from typing import Dict, Any
 
+from config import load_config
 from slack_client import SlackClient
 from cli_agents import AgentChain, NoModelAvailableError, build_agent_chain
-from notifier import send_issue_report, send_no_model_alert
-
-def load_config(config_path: str) -> Dict[str, Any]:
-    if not os.path.exists(config_path):
-        raise FileNotFoundError(f"Không tìm thấy config tại: {config_path}")
-    with open(config_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+from notifier import send_issue_report, send_no_model_alert, send_processing_ack, finish_processing_ack
 
 def load_state(state_path: str) -> Dict[str, Any]:
     if os.path.exists(state_path):
@@ -81,7 +76,35 @@ def run_triage_cycle(
         sender_name = slack.get_user_name(user_id)
         print(f"\n[Incoming Message] [{sender_name}]: {text[:80]}...")
 
+        # Tin nhắn đã triage + gửi "đang xử lý" ở chu kỳ trước nhưng điều tra chưa xong (vd: hết model)
+        pending = state.setdefault("pending", {}).get(ts_str)
+
         try:
+            # Bước 1: Phân loại nhanh — client có cần trợ giúp không?
+            if pending:
+                triage = pending["triage"]
+                ack_ref = pending.get("ack")
+                print(" -> (Tiếp tục điều tra tin nhắn đã báo 'đang xử lý' ở chu kỳ trước)")
+                finish_processing_ack(
+                    slack, ack_ref, sender_name, text, triage,
+                    f"⏳ _Đang thử lại phân tích… ({time.strftime('%H:%M:%S')})_",
+                )
+            else:
+                triage = chain.triage(sender_name, text)
+                print(f" -> Triage ({triage.get('llm_model')}, {triage.get('elapsed', 0):.1f}s): is_issue={triage['is_issue']}, Project={triage.get('project')}, Summary={triage.get('summary')}")
+                if not triage["is_issue"]:
+                    state.pop("last_no_model_alert_ts", None)
+                    state["processed_ids"].append(ts_str)
+                    newest_ts = max(newest_ts, ts)
+                    continue
+
+                # Bước 2: Báo ngay "đang xử lý" để biết bot đã nhận yêu cầu
+                ack_ref = send_processing_ack(slack, admin_id, sender_name, text, triage)
+                state["pending"][ts_str] = {"triage": triage, "ack": ack_ref}
+                save_state(state_path, state)
+
+            # Bước 3: Điều tra sâu (trace code, DB, CloudWatch)
+            t0 = time.time()
             res = chain.triage_and_investigate(sender_name, text)
         except NoModelAvailableError as e:
             print(f" -> 🚫 Không có model khả dụng: {e}")
@@ -91,6 +114,12 @@ def run_triage_cycle(
                     state["last_no_model_alert_ts"] = now
             else:
                 print(" -> (Đã cảnh báo gần đây, bỏ qua gửi lại để tránh spam)")
+            if ts_str in state.get("pending", {}):
+                p = state["pending"][ts_str]
+                finish_processing_ack(
+                    slack, p.get("ack"), sender_name, text, p["triage"],
+                    f"⚠️ _Tạm dừng: không có model khả dụng ({time.strftime('%H:%M:%S')}). Bot sẽ tự thử lại ở chu kỳ poll kế tiếp._",
+                )
             # Dừng chu kỳ, KHÔNG đánh dấu tin nhắn này đã xử lý để thử lại ở chu kỳ sau
             break
 
@@ -98,15 +127,25 @@ def run_triage_cycle(
         is_issue = res["is_issue"]
         issue_info = res["issue_info"]
         investigation = res["investigation"]
-        print(f" -> Triage Result ({investigation.get('llm_model')}): is_issue={is_issue}, Project={issue_info.get('project')}, Summary={issue_info.get('summary')}")
+        elapsed = time.time() - t0
+        print(f" -> Investigation ({investigation.get('llm_model')}): is_issue={is_issue}, Project={issue_info.get('project')}, Summary={issue_info.get('summary')}")
 
         if is_issue:
             issues_found += 1
             print(f" -> 🚨 ISSUE PHÁT HIỆN! Root cause: {(investigation.get('root_cause') or '')[:100]}...")
-            send_issue_report(
+            sent = send_issue_report(
                 slack, admin_id, sender_name, ts, text, issue_info, investigation, attach_md=attach_md
             )
+            status_line = (
+                f"✅ _Đã phân tích xong sau {elapsed / 60:.1f} phút bằng {investigation.get('llm_model')}. Báo cáo chi tiết ở tin nhắn bên dưới._"
+                if sent else
+                f"❌ _Phân tích xong nhưng gửi báo cáo thất bại — xem log của bot._"
+            )
+        else:
+            status_line = f"ℹ️ _Sau khi điều tra sâu, {investigation.get('llm_model')} kết luận đây không phải sự cố cần xử lý._"
 
+        finish_processing_ack(slack, ack_ref, sender_name, text, triage, status_line)
+        state["pending"].pop(ts_str, None)
         state["processed_ids"].append(ts_str)
         newest_ts = max(newest_ts, ts)
 
@@ -125,10 +164,9 @@ def main():
     args = parser.parse_args()
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    config_path = os.path.join(base_dir, "config.json")
     state_path = os.path.join(base_dir, "state.json")
 
-    config = load_config(config_path)
+    config = load_config()
 
     if args.reset_state and os.path.exists(state_path):
         os.remove(state_path)
@@ -140,7 +178,7 @@ def main():
     chain = build_agent_chain(config, base_dir)
 
     channel_name = config["slack"]["channel_id"]
-    poll_interval = config["slack"].get("poll_interval_seconds", 60)
+    poll_interval = config["slack"]["poll_interval_seconds"]
 
     print(f"=== Slack Issue Triage & Codebase Investigator ===")
     print(f"Channel giám sát: {channel_name} (gappersonnel-nexus)")

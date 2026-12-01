@@ -1,6 +1,6 @@
 # Slack Issue Triage & Codebase Investigator Bot
 
-Bot tự động giám sát kênh Slack khách hàng (`gappersonnel-nexus`), phân loại các tin nhắn báo lỗi/issue của client bằng **Antigravity CLI `agy`** (fallback **Claude CLI** khi agy hết limit, thứ tự cấu hình qua `agent.order`; nếu cả hai đều không dùng được thì gửi cảnh báo Slack "không có model khả dụng"), tự động trace code trong `gap-web-backend` & `gap-web-frontend` để tìm Root Cause và đề xuất phương án xử lý, sau đó gửi báo cáo trực tiếp qua **Slack DM** cho developer (`light.nguyen`).
+Bot tự động giám sát kênh Slack khách hàng (`gappersonnel-nexus`), phân loại các tin nhắn báo lỗi/issue của client bằng **Antigravity CLI `agy`** (fallback **Claude CLI** khi agy hết limit, thứ tự cấu hình qua `AGENT_ORDER` trong `.env`; nếu cả hai đều không dùng được thì gửi cảnh báo Slack "không có model khả dụng"), tự động trace code trong `gap-web-backend` & `gap-web-frontend` để tìm Root Cause và đề xuất phương án xử lý, sau đó gửi báo cáo trực tiếp qua **Slack DM** cho developer (`light.nguyen`).
 
 ---
 
@@ -50,7 +50,7 @@ nohup python3 bot_daemon.py --daemon > bot.log 2>&1 &
 
 ```
 ~/projects/slack-issue-investigator/
-├── config.json         # Cấu hình Slack channel, admin ID, đường dẫn workspace
+├── config.py           # Đọc cấu hình từ env / .env (có giá trị mặc định, xem .env.example)
 ├── state.json          # Lưu timestamp cursor tin nhắn đã xử lý (tránh duplicate)
 ├── bot_daemon.py       # Main entrypoint
 ├── cli_agents.py       # Chuỗi model: agy -> Claude CLI (phát hiện rate limit, fallback)
