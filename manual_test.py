@@ -63,6 +63,14 @@ def run_manual_test(
         print("\n[Bước 3] Đang điều tra codebase / DB tự động...")
         t0 = time.time()
         res = chain.triage_and_investigate(sender, text)
+        if res.get("is_issue") and chain.reviewer:
+            if ack_ref:
+                finish_processing_ack(
+                    slack, ack_ref, sender, text, triage,
+                    f"🔍 _Đã điều tra xong bằng {res['investigation'].get('llm_model')}, đang nhờ {chain.reviewer.label} review lại kết quả… ({time.strftime('%H:%M:%S')})_",
+                )
+            print(f"\n[Bước 4] Đang nhờ {chain.reviewer.label} review kết quả điều tra...")
+            res = chain.review_investigation(sender, text, res)
     except NoModelAvailableError as e:
         print(f"\n🚫 KHÔNG CÓ MODEL KHẢ DỤNG: {e}")
         if send_slack:

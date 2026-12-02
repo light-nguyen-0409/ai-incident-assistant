@@ -35,7 +35,7 @@
     "action_plan": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "Các bước cụ thể cần thực hiện để khắc phục sự cố bằng Tiếng Việt."
+      "description": "Các bước cụ thể cần thực hiện để khắc phục sự cố bằng Tiếng Việt (ưu tiên theo thứ tự: thao tác qua UI/role có sẵn -> Artisan/CLI command có sẵn -> SQL hotfix chỉ khi 2 cách trên không làm được -> code fix triệt để)."
     },
     "detailed_explanation": {
       "type": "string",
@@ -51,7 +51,7 @@
     },
     "full_markdown_report": {
       "type": ["string", "null"],
-      "description": "Bản báo cáo điều tra kỹ thuật chuyên sâu hoàn chỉnh bằng Markdown (100% Tiếng Việt, chuẩn phong cách Senior SRE trên agy CLI), gồm: 1. Tóm tắt tình trạng & hệ quả thực tế, 2. Nguyên nhân gốc rễ (Root Cause Analysis) phân tích theo từng bước, trích dẫn code và log, 3. Tác động diện rộng & Bằng chứng thực tế từ Database (Wider Issue), 4. Kế hoạch khắc phục (Action Plan gồm Hotfix SQL và Code fix triệt để)."
+      "description": "Bản báo cáo điều tra kỹ thuật chuyên sâu hoàn chỉnh bằng Markdown (Tiếng Việt chuẩn phong cách Senior SRE, riêng tiểu mục C dùng Tiếng Anh để reply client), gồm: 1. Tóm tắt tình trạng & hệ quả thực tế, 2. Nguyên nhân gốc rễ (Root Cause Analysis) phân tích theo từng bước, trích dẫn code và log, 3. Tác động diện rộng & Bằng chứng thực tế từ Database (Wider Issue), 4. Kế hoạch khắc phục (Action Plan gồm: A. Khắc phục ngay theo thứ tự ưu tiên UI/vận hành -> Artisan/CLI command -> Hotfix SQL chỉ khi bất khả kháng, B. Code fix triệt để, và C. Gợi ý tin nhắn phản hồi cho Client bằng Tiếng Anh)."
     }
   },
   "required": [

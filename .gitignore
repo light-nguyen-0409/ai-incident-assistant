@@ -9,6 +9,7 @@ __pycache__/
 
 # Runtime state
 state.json
+state_*.json
 
 # OS
 .DS_Store

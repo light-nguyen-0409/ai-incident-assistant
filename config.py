@@ -88,6 +88,12 @@ def load_config() -> Dict[str, Any]:
                 "timeout_seconds": env_int("TRIAGE_TIMEOUT_SECONDS", 300),
                 "effort": env_str("TRIAGE_EFFORT", "low"),
             },
+            "review": {
+                "enabled": env_bool("REVIEW_ENABLED", True),
+                "timeout_seconds": env_int("REVIEW_TIMEOUT_SECONDS", 900),
+                "effort": env_str("REVIEW_EFFORT", ""),
+                "max_rounds": env_int("REVIEW_MAX_ROUNDS", 2),
+            },
             "claude": {
                 "enabled": env_bool("CLAUDE_ENABLED", True),
                 # Để trống -> tự tìm ~/.local/bin/claude hoặc trong PATH

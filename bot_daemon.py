@@ -4,7 +4,7 @@ import json
 import argparse
 from typing import Dict, Any
 
-from config import load_config
+from config import env_str, load_config
 from slack_client import SlackClient
 from cli_agents import AgentChain, NoModelAvailableError, build_agent_chain
 from notifier import send_issue_report, send_no_model_alert, send_processing_ack, finish_processing_ack
@@ -124,6 +124,13 @@ def run_triage_cycle(
             break
 
         state.pop("last_no_model_alert_ts", None)
+        if res.get("is_issue") and chain.reviewer:
+            finish_processing_ack(
+                slack, ack_ref, sender_name, text, triage,
+                f"🔍 _Đã điều tra xong bằng {res['investigation'].get('llm_model')}, đang nhờ {chain.reviewer.label} review lại kết quả… ({time.strftime('%H:%M:%S')})_",
+            )
+            res = chain.review_investigation(sender_name, text, res)
+
         is_issue = res["is_issue"]
         issue_info = res["issue_info"]
         investigation = res["investigation"]
@@ -161,10 +168,12 @@ def main():
     parser.add_argument("--test", type=str, help="Nhập trực tiếp 1 tin nhắn để test ngay lập tức mà không cần chờ Slack")
     parser.add_argument("--sender", type=str, default="Simone Blackburn", help="Tên người gửi khi dùng --test")
     parser.add_argument("--no-slack", action="store_true", help="Không gửi DM khi test")
+    parser.add_argument("--state-file", type=str, default=None, help="File lưu state (mặc định: env STATE_FILE hoặc state.json)")
     args = parser.parse_args()
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    state_path = os.path.join(base_dir, "state.json")
+    state_arg = args.state_file or env_str("STATE_FILE", "state.json")
+    state_path = state_arg if os.path.isabs(state_arg) else os.path.join(base_dir, state_arg)
 
     config = load_config()
 
@@ -185,6 +194,8 @@ def main():
     print(f"Admin nhận DM: {config['slack']['admin_user_id']} ({slack.get_user_name(config['slack']['admin_user_id'])})")
     print(f"Workspaces: {list(config.get('workspaces', {}).keys())}")
     print(f"Model chain: {' -> '.join(a.label for a in chain.agents)} -> Slack alert")
+    if chain.reviewer:
+        print(f"Reviewer: {chain.reviewer.label} (tối đa {chain.review_max_rounds} vòng)")
     print(f"==================================================")
 
     if args.test:
