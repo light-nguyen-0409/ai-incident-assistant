@@ -172,7 +172,11 @@ class SlackConfig:
     alert_user_ids: List[str]
     team_user_ids: List[str]
     followup_days: int = 7
-    resolve_reaction: str = "white_check_mark"
+    # Reaction dùng để đóng ca (tên Slack, không có dấu ':'). Dev thả 1 trong số này vào:
+    # - tin báo cáo của bot (DM / channel nội bộ, khách không thấy), hoặc
+    # - tin gốc của khách (nếu resolve_on_customer_message=true)
+    resolve_reactions: List[str] = field(default_factory=lambda: ["white_check_mark"])
+    resolve_on_customer_message: bool = True
     read_token_env: str = "SLACK_READ_TOKEN"
     send_token_env: str = "SLACK_SEND_TOKEN"
 
@@ -312,7 +316,8 @@ def load_project(name: str) -> ProjectConfig:
         alert_user_ids=_as_list((s.get("alerts") or {}).get("dm_user_ids")) or report.dm_user_ids or admin_default,
         team_user_ids=_as_list(s.get("team_user_ids")),
         followup_days=int(s.get("followup_days", 7)),
-        resolve_reaction=str(s.get("resolve_reaction", "white_check_mark")).strip(":"),
+        resolve_reactions=[r.strip().strip(":") for r in (_as_list(s.get("resolve_reactions")) or _as_list(s.get("resolve_reaction")) or ["white_check_mark"])],
+        resolve_on_customer_message=bool(s.get("resolve_on_customer_message", True)),
         read_token_env=s.get("read_token_env", "SLACK_READ_TOKEN"),
         send_token_env=s.get("send_token_env", "SLACK_SEND_TOKEN"),
     )

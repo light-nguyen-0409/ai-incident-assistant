@@ -16,7 +16,11 @@ slack:
   # Dev/nội bộ: reply của họ trong thread khách được lưu là dev_reply (bản trả lời thật), không phải tin khách.
   team_user_ids: ["U0BU64R6VFH"]
   followup_days: 7            # theo dõi reply trong thread khách bao nhiêu ngày
-  resolve_reaction: white_check_mark   # dev thả reaction này vào tin gốc của khách -> đóng ca
+  # Đóng ca: dev thả 1 trong các reaction này vào tin báo cáo của bot (DM / channel nội bộ, khách không thấy),
+  # hoặc vào tin gốc của khách nếu resolve_on_customer_message=true.
+  # Tránh reaction team hay dùng với nghĩa khác (vd :eyes: = "đang xem") để không đóng ca nhầm.
+  resolve_reactions: [white_check_mark, heavy_check_mark, ballot_box_with_check, ok_hand]
+  resolve_on_customer_message: true
   read_token_env: SLACK_READ_TOKEN
   send_token_env: SLACK_SEND_TOKEN
 

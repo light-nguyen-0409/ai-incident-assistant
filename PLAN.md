@@ -98,7 +98,8 @@ slack:
     dm_user_ids: ["U0BU64R6VFH"]
   team_user_ids: ["U0BU64R6VFH"]   # dev/nội bộ: reply của họ trong thread khách là dev_reply, không phải tin khách
   followup_days: 7
-  resolve_reaction: white_check_mark
+  resolve_reactions: [white_check_mark, heavy_check_mark, ballot_box_with_check, ok_hand]
+  resolve_on_customer_message: true   # false: chỉ đóng ca bằng reaction trên tin báo cáo của bot
   read_token_env: SLACK_READ_TOKEN
   send_token_env: SLACK_SEND_TOKEN
 languages:

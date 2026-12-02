@@ -28,7 +28,7 @@ Một bot phục vụ được nhiều dự án. Mỗi dự án là một thư m
   - *thêm thông tin / vẫn lỗi / câu hỏi mới*: **điều tra follow-up** với toàn bộ thread + kết quả lần trước, rồi gửi phần thay đổi, báo cáo `.md` mới và tin gợi ý trả lời mới vào thread báo cáo.
 - Nếu reply cuối cùng là của dev, bot coi như dev đã xử lý và không điều tra lại.
 
-**Đóng ca**: dev thả reaction `resolve_reaction` (mặc định ✅) vào tin gốc của khách, hoặc ca tự đóng khi hết `followup_days`.
+**Đóng ca**: dev thả một trong các reaction `resolve_reactions` vào **tin báo cáo của bot** (DM / channel nội bộ, khách không thấy) hoặc vào tin gốc của khách (nếu `resolve_on_customer_message: true`, chỉ tính người trong `team_user_ids`). Ca cũng tự đóng khi hết `followup_days`.
 
 | Trạng thái tin gốc | Ý nghĩa |
 |---|---|
@@ -78,7 +78,8 @@ Xem đầy đủ ở [projects/crs/project.yaml](projects/crs/project.yaml) và 
 | `slack.report.mask_pii` | Che email/SĐT trong báo cáo. Mặc định bật cho channel, tắt cho DM |
 | `slack.alerts.dm_user_ids` | Nhận cảnh báo vận hành (hết model...) |
 | `slack.team_user_ids` | Dev/nội bộ: reply của họ là `dev_reply`, tin top-level của họ không được triage |
-| `slack.followup_days`, `slack.resolve_reaction` | Theo dõi thread bao lâu, reaction đóng ca |
+| `slack.followup_days` | Theo dõi thread khách bao lâu |
+| `slack.resolve_reactions`, `slack.resolve_on_customer_message` | Danh sách reaction đóng ca; có tính reaction trên tin gốc của khách hay không |
 | `languages.report` / `languages.client_reply` | `vi` / `en`: ngôn ngữ báo cáo và tin trả lời khách |
 | `workspaces` | Repo agent được đọc |
 | `code_hints` | Gợi ý nơi tìm code, đưa vào prompt |

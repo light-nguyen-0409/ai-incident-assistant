@@ -18,7 +18,8 @@ slack:
     dm_user_ids: ["UXXXXXXXXXX"]
   team_user_ids: ["UXXXXXXXXXX"]   # dev/nội bộ trong channel khách
   followup_days: 7
-  resolve_reaction: white_check_mark
+  resolve_reactions: [white_check_mark]   # thả vào tin báo cáo của bot (khách không thấy) hoặc tin gốc của khách
+  resolve_on_customer_message: true
   read_token_env: SLACK_READ_TOKEN
   send_token_env: SLACK_SEND_TOKEN
 

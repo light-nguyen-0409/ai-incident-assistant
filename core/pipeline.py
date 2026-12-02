@@ -7,7 +7,7 @@ Follow-up: đọc reply trong thread khách -> (debounce) -> phân loại reply 
 import datetime
 
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.agents import AgentChain, NoModelAvailableError
 from core.config import ProjectConfig
@@ -313,22 +313,40 @@ class Pipeline:
             self._record_replies(inc, msgs, handled=False)
             self.maybe_followup(self.store.get(inc.id), msgs)
 
+    def _resolve_hit(self, reactions: List[Dict[str, Any]], team_only: bool) -> Optional[Tuple[str, str]]:
+        """Tìm reaction đóng ca. Trả về (tên reaction, user_id) hoặc None."""
+        wanted = set(self.project.slack.resolve_reactions)
+        for r in reactions or []:
+            name = (r.get("name") or "").split("::")[0]  # bỏ hậu tố skin-tone
+            if name not in wanted:
+                continue
+            users = [u for u in r.get("users") or [] if (self._is_team(u) if team_only else True)]
+            if users:
+                return name, users[0]
+        return None
+
     def _check_resolved(self, inc: Incident, root: Dict[str, Any]) -> bool:
-        reaction = self.project.slack.resolve_reaction
-        for r in root.get("reactions") or []:
-            if r.get("name") != reaction:
-                continue
-            team_users = [u for u in r.get("users") or [] if self._is_team(u)]
-            if not team_users:
-                continue
-            who = self._user_name(team_users[0])
-            self.store.update(inc.id, status=STATUS_RESOLVED, resolved_reason="reaction")
-            self.store.add_event(inc.id, EV_RESOLUTION, content=f"Đóng ca bằng reaction :{reaction}: của {who}.", author_id=team_users[0], author_name=who)
-            if self.notifier and inc.report_refs:
-                self.notifier.reply(inc.report_refs, f"✅ Ca đã được đóng (reaction :{reaction}: của {who} trên tin gốc của khách).")
-            print(f" -> [#{inc.id}] Đóng ca bằng reaction của {who}.")
-            return True
-        return False
+        hit, where = None, ""
+        # 1. Reaction trên tin báo cáo của bot (DM / channel nội bộ): khách không thấy
+        for ref in inc.report_refs:
+            hit = self._resolve_hit(self.slack.get_reactions(ref["channel"], ref["ts"]), team_only=(ref.get("kind") == "channel"))
+            if hit:
+                where = "tin báo cáo"
+                break
+        # 2. Reaction trên tin gốc của khách (chỉ tính người trong team)
+        if not hit and self.project.slack.resolve_on_customer_message:
+            hit = self._resolve_hit(root.get("reactions") or [], team_only=True)
+            where = "tin gốc của khách" if hit else ""
+        if not hit:
+            return False
+        reaction, uid = hit
+        who = self._user_name(uid)
+        self.store.update(inc.id, status=STATUS_RESOLVED, resolved_reason="reaction")
+        self.store.add_event(inc.id, EV_RESOLUTION, content=f"Đóng ca bằng reaction :{reaction}: của {who} trên {where}.", author_id=uid, author_name=who)
+        if self.notifier and inc.report_refs:
+            self.notifier.reply(inc.report_refs, f"✅ Ca đã được đóng (reaction :{reaction}: của {who} trên {where}).")
+        print(f" -> [#{inc.id}] Đóng ca bằng reaction :{reaction}: của {who} trên {where}.")
+        return True
 
     def _record_replies(self, inc: Incident, msgs: List[Dict[str, Any]], handled: bool) -> None:
         """Lưu các reply mới (sau last_seen_reply_ts) vào store: dev -> dev_reply, khách -> customer_message."""
@@ -414,7 +432,7 @@ class Pipeline:
         if ft["category"] in ("resolved", "thanks"):
             note = (
                 f"🙌 Khách vừa trả lời: _{ft['summary']}_\n"
-                f"Không cần điều tra thêm. Thả :{self.project.slack.resolve_reaction}: vào tin gốc của khách để đóng ca."
+                f"Không cần điều tra thêm. Thả :{self.project.slack.resolve_reactions[0]}: vào tin báo cáo đầu thread này để đóng ca."
             )
             if self.notifier and inc.report_refs:
                 self.notifier.reply(inc.report_refs, note)

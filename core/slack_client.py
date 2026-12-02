@@ -238,6 +238,14 @@ class SlackClient:
                 return m
         return replies[0] if replies else None
 
+    def get_reactions(self, channel_id: str, ts: str) -> List[Dict[str, Any]]:
+        """Reaction trên 1 tin. Thử read token trước, lỗi thì thử send token (vd: tin bot gửi trong DM / channel nội bộ)."""
+        for token in dict.fromkeys([self.read_token, self.send_token]):
+            res = self._api_call("reactions.get", token=token, params={"channel": channel_id, "timestamp": ts, "full": "true"})
+            if res.get("ok"):
+                return (res.get("message") or {}).get("reactions") or []
+        return []
+
     def get_permalink(self, channel_id: str, ts: str) -> Optional[str]:
         res = self._api_call("chat.getPermalink", token=self.read_token, params={"channel": channel_id, "message_ts": ts})
         return res.get("permalink") if res.get("ok") else None

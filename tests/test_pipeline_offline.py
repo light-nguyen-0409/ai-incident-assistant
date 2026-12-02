@@ -31,6 +31,7 @@ class FakeSlack:
         self.posted: List[Dict[str, Any]] = []
         self.updated: List[Dict[str, Any]] = []
         self.uploads: List[Dict[str, Any]] = []
+        self.reactions: Dict[Any, List[Dict[str, Any]]] = {}
         self._n = 0
 
     def get_channel_history(self, channel_id, oldest=None, limit=15):
@@ -44,6 +45,9 @@ class FakeSlack:
 
     def get_replies(self, channel, ts, limit=200):
         return self.threads.get(ts, [])
+
+    def get_reactions(self, channel, ts):
+        return self.reactions.get((channel, ts), [])
 
     def open_dm(self, uid):
         return f"D_{uid}"
@@ -187,10 +191,31 @@ def main() -> int:
     pipe.run_cycle()
     check(chain.calls == ["followup_triage"], "chỉ phân loại, không điều tra")
 
-    print("6. Dev thả ✅ vào tin gốc -> đóng ca")
-    root["reactions"] = [{"name": "white_check_mark", "users": [DEV], "count": 1}]
+    print("6. Reaction đóng ca")
+    project.slack.resolve_reactions = ["white_check_mark", "ok_hand"]
+    root["reactions"] = [{"name": "ok_hand", "users": [CUSTOMER], "count": 1}]
     pipe.run_cycle()
-    check(store.get(inc.id).status == STATUS_RESOLVED, "incident resolved")
+    check(store.get(inc.id).status == STATUS_OPEN, "reaction của khách trên tin gốc không đóng ca")
+    root["reactions"] = [{"name": "eyes", "users": [DEV], "count": 1}]
+    pipe.run_cycle()
+    check(store.get(inc.id).status == STATUS_OPEN, "reaction không nằm trong danh sách không đóng ca")
+    root["reactions"] = [{"name": "ok_hand::skin-tone-3", "users": [DEV], "count": 1}]
+    pipe.run_cycle()
+    check(store.get(inc.id).status == STATUS_RESOLVED, "reaction khác ✅ trong danh sách (kể cả skin-tone) đóng ca")
+
+    print("6b. Reaction trên tin báo cáo của bot (khách không thấy) -> đóng ca")
+    root_b_ts = f"{time.time() - 200:.6f}"
+    root_b = {"ts": root_b_ts, "user": CUSTOMER, "text": "Need help again"}
+    slack.history.append(root_b)
+    slack.threads[root_b_ts] = [root_b]
+    pipe.run_cycle()
+    inc_b = store.find("crs", CHANNEL, root_b_ts)
+    check(inc_b.status == STATUS_OPEN, "ca mới đang mở")
+    ref = inc_b.report_refs[0]
+    slack.reactions[(ref["channel"], ref["ts"])] = [{"name": "white_check_mark", "users": [DEV], "count": 1}]
+    pipe.run_cycle()
+    check(store.get(inc_b.id).status == STATUS_RESOLVED, "đóng ca bằng reaction trên tin báo cáo trong DM")
+    check(not root_b.get("reactions"), "không cần đụng vào tin của khách")
 
     print("7. Guardrail cấu hình + che PII")
     project.slack.report.mode = "channel"
