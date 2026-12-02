@@ -396,7 +396,7 @@ def build_agent_chain(project: ProjectConfig, agent_cfg: Dict[str, Any]) -> Agen
             model=agy_cfg.get("model", "gemini-4-hydrogen-medium"), effort=agy_cfg.get("effort", "medium"),
         )
 
-    order = agent_cfg.get("order", ["antigravity", "claude"])
+    order = agent_cfg.get("order", ["claude", "antigravity"])
     agents: List[CLIAgent] = [builders[name]() for name in order if name in builders]
 
     reviewer: Optional[CLIAgent] = None

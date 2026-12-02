@@ -91,8 +91,8 @@ def load_global_config() -> Dict[str, Any]:
         "attach_markdown_file": env_bool("SLACK_ATTACH_MARKDOWN_FILE", True),
         "followup_debounce_seconds": env_int("FOLLOWUP_DEBOUNCE_SECONDS", 300),
         "agent": {
-            # Thứ tự thử model, phân tách bằng dấu phẩy: antigravity,claude
-            "order": env_list("AGENT_ORDER", ["antigravity", "claude"]),
+            # Thứ tự thử model, phân tách bằng dấu phẩy: claude,antigravity
+            "order": env_list("AGENT_ORDER", ["claude", "antigravity"]),
             "timeout_seconds": env_int("AGENT_TIMEOUT_SECONDS", 1800),
             "no_model_alert_cooldown_seconds": env_int("AGENT_NO_MODEL_ALERT_COOLDOWN_SECONDS", 3600),
             "triage": {
