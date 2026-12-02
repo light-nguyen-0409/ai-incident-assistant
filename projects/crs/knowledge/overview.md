@@ -18,5 +18,5 @@ CRS là hệ thống tuyển dụng / đăng ký ứng viên của GAP Personnel
 
 ## Nơi tra cứu thường dùng
 - Đồng bộ MatchMaker: bảng `candidates` (`id`, `match_maker_people_number`, `match_maker_status`) đối chiếu `match_maker_candidates` (`peo_no`, `email`, `status`, `db_source`).
-- Log gọi API / job: bảng `api_result_logs` (`endpoint`, `status_code`, `response_body`), `job_logs` (nếu có).
+- Log gọi API / job: bảng `api_result_logs` (`api_name`, `url`, `type`, `message`, `http_code`, `created_at`), `job_logs` (nếu có).
 - Code backend chính: `app/Services/MatchMakerService.php`, `app/Services/CandidateService.php`, `app/Services/RegistrationProgressService.php`, `app/Jobs/...`.

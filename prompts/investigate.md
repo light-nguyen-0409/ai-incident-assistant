@@ -8,9 +8,10 @@ Khách hàng ({{sender}}) vừa gửi tin nhắn sau trên kênh Slack hỗ tr�
 - Trường verified_db_findings: chỉ ghi các bằng chứng THỰC SỰ lấy được từ log/dữ liệu production (ghi rõ nguồn, ví dụ "DB: ..." hoặc "CloudWatch: ..."). Nếu không tra được dữ liệu thật thì để mảng rỗng [] và nói rõ trong detailed_explanation.
 
 NHIỆM VỤ:
-1. Xác định xem tin nhắn trên có phải là báo lỗi/phàn nàn/yêu cầu điều tra sự cố hay không (is_issue).
-   - Nếu KHÔNG PHẢI lỗi (ví dụ: chào hỏi, meeting notes, release note thông thường): Đặt is_issue=false, summary tóm tắt nội dung, final_root_cause='N/A', primary_file='N/A', verified_db_findings=[], action_plan=[], detailed_explanation='N/A', need_user_input=false, question_for_client=null, client_reply=''. Kết thúc ngay.
-   - Nếu LÀ LỖI (is_issue=true): Tiến hành bước 2.
+1. Xác định xem tin nhắn trên có phải là yêu cầu hỗ trợ cần team xử lý/trả lời hay không (is_issue).
+   - is_issue=true cho MỌI yêu cầu hỗ trợ của khách (báo lỗi, nhờ kiểm tra, nhờ reset/sửa dữ liệu, hỏi cách thao tác...), KỂ CẢ khi điều tra cho thấy hệ thống không có lỗi hoặc vấn đề đã tự được giải quyết. Khi đó vẫn điều tra đầy đủ, ghi rõ kết luận và soạn client_reply để dev trả lời khách.
+   - Nếu KHÔNG PHẢI yêu cầu hỗ trợ (ví dụ: chào hỏi, meeting notes, release note thông thường): Đặt is_issue=false, summary tóm tắt nội dung, final_root_cause='N/A', primary_file='N/A', verified_db_findings=[], action_plan=[], detailed_explanation='N/A', need_user_input=false, question_for_client=null, client_reply=''. Kết thúc ngay.
+   - Nếu là yêu cầu hỗ trợ (is_issue=true): Tiến hành bước 2.
 2. Tự động điều tra nhanh và trọng tâm:
    - Đọc tài liệu nghiệp vụ liên quan trong `{{knowledge_dir}}` (đặc biệt `runbook.md` nếu ca tương tự đã từng xảy ra).
    - Sử dụng grep/find để định vị ngay file/class/method chịu trách nhiệm trực tiếp, đọc đoạn code cụ thể nơi kiểm tra điều kiện hoặc gọi API gây ra lỗi.

@@ -225,10 +225,13 @@ class Pipeline:
         self.store.add_event(inc.id, EV_INVESTIGATION, content=res["raw_structured"], model=inv["llm_model"], elapsed=elapsed)
         print(f" -> Investigation ({inv['llm_model']}): is_issue={res['is_issue']} | {res['issue_info'].get('summary')}")
 
-        if not res["is_issue"]:
+        if not res["is_issue"] and not inv.get("client_reply"):
             self.store.update(inc.id, status=STATUS_NOT_ISSUE)
             self._status(inc, text, f"ℹ️ _Sau khi điều tra sâu, {inv['llm_model']} kết luận đây không phải sự cố cần xử lý._")
+            if not self.notifier:
+                print_result(res)
             return False
+        # Không phải lỗi hệ thống nhưng khách vẫn cần câu trả lời -> vẫn gửi báo cáo + gợi ý trả lời
 
         updates: Dict[str, Any] = {
             "status": STATUS_OPEN,

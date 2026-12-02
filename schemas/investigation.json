@@ -5,7 +5,7 @@
   "properties": {
     "is_issue": {
       "type": "boolean",
-      "description": "True nếu tin nhắn là báo lỗi, sự cố kỹ thuật hoặc yêu cầu kiểm tra hệ thống. False nếu chỉ là chào hỏi, trao đổi công việc, release note hoặc cuộc trò chuyện thông thường."
+      "description": "True nếu tin nhắn là yêu cầu hỗ trợ cần team xử lý/trả lời (báo lỗi, nhờ kiểm tra/sửa dữ liệu, hỏi thao tác...), kể cả khi kết luận là hệ thống không lỗi hoặc vấn đề đã tự được giải quyết. False chỉ khi là chào hỏi, trao đổi thông thường, release note."
     },
     "summary": {
       "type": "string",

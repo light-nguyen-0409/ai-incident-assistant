@@ -9,7 +9,7 @@
 | `candidate_bank_accounts` | Thông tin ngân hàng. Có `is_uk_bank_account`; với ứng viên chọn OnePay có thể có dòng alternative bank. |
 | `answers` / `questions` | Câu trả lời theo nhóm câu hỏi (ví dụ nhóm `financial_information_agreement` cho OnePay). |
 | `match_maker_candidates` | Bản ghi phía MatchMaker để đối chiếu đồng bộ. |
-| `api_result_logs` | Log kết quả gọi API bên thứ ba (GBG, OnePay, MatchMaker...). |
+| `api_result_logs` | Log kết quả gọi API bên thứ ba (GBG, OnePay, MatchMaker...). Cột: `api_name`, `url`, `type`, `message`, `http_code`, `created_at` (không có `endpoint`/`status_code`). |
 | `job_logs` | Log job nền (kiểm tra bảng có tồn tại trước khi query). |
 
 Bảng bị chặn bởi guardrail: `oauth_access_tokens`, `oauth_refresh_tokens`, `personal_access_tokens`, `sessions`, `failed_jobs`.
