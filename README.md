@@ -1,29 +1,43 @@
-# Slack Issue Triage & Codebase Investigator Bot
+# AI Incident Assistant
 
-Bot giám sát kênh Slack khách hàng (`gappersonnel-nexus`). Khi client nhắn cần trợ giúp, bot báo ngay cho developer qua **Slack DM** rằng đã nhận yêu cầu và đang xử lý, sau đó tự trace code `gap-web-backend` / `gap-web-frontend`, đối chiếu DB Production và CloudWatch Logs để tìm root cause, rồi gửi báo cáo chi tiết.
+Bot theo dõi các channel Slack nơi khách báo lỗi. Khi khách cần trợ giúp, bot tự trace code, đối chiếu DB production (read-only) và CloudWatch Logs để tìm root cause, rồi gửi cho dev:
+- một **báo cáo nội bộ** (Block Kit + file `.md`),
+- một **tin gợi ý trả lời khách** để dev copy và tự trả lời.
 
-Bot chạy bằng các CLI agent headless: **Antigravity CLI `agy`**, fallback sang **Claude CLI** khi agy hết quota/lỗi. Nếu không còn model nào dùng được, bot gửi cảnh báo Slack "không có model khả dụng" và tự thử lại ở chu kỳ sau.
+**Bot không bao giờ đăng vào channel khách.** Mọi thông báo chỉ gửi tới nơi nhận của team (DM và/hoặc channel nội bộ).
+
+Một bot phục vụ được nhiều dự án. Mỗi dự án là một thư mục trong `projects/` gồm cấu hình và tài liệu nghiệp vụ. Kế hoạch phát triển xem [PLAN.md](PLAN.md).
 
 ---
 
 ## 1. Luồng xử lý
 
-Mỗi chu kỳ poll, với từng tin nhắn mới trong channel:
+**Tin mới trong channel khách**
+1. **Phân loại nhanh** (`schemas/triage.json`, effort thấp): tin này có phải khách cần trợ giúp không? Không thì bỏ qua. Tin top-level của người trong `team_user_ids` cũng bỏ qua.
+2. Tạo **incident** trong `data/incidents.db` và đăng tin gốc "⏳ đang xử lý" ở nơi nhận báo cáo. Mọi thứ về ca này sau đó đều nằm **trong thread của tin này**.
+3. **Điều tra** (`prompts/investigate.md`, `schemas/investigation.json`): đọc knowledge của dự án, grep/đọc code, query DB qua `tools/db_query.py`, tra CloudWatch.
+4. **Review** bằng Claude (`prompts/review.md`), tối đa `REVIEW_MAX_ROUNDS` vòng.
+5. Gửi vào thread: báo cáo, file `.md`, và **tin gợi ý trả lời khách** trong code block kèm link tới tin gốc của khách. Tin gốc được sửa sang trạng thái cuối.
 
-1. **Phân loại nhanh** (`schema_triage.json`, effort thấp, không trace code): tin nhắn có phải client cần trợ giúp không?
-   - Không (chào hỏi, release note, thông báo…) → bỏ qua.
-2. **DM "đang xử lý"**: gồm người gửi, dự án, tóm tắt, trích tin nhắn và `⏳ Đang phân tích…`. Nhờ đó biết bot vẫn chạy và đã nhận yêu cầu.
-3. **Điều tra sâu** (`schema_investigation.json`): grep/đọc code, truy vấn DB Production qua `db_query.py` (read-only), tra CloudWatch Logs `/ecs/gap-production-ecs`.
-4. **Gửi báo cáo** (Slack Block Kit + file `.md` đính kèm) và **sửa tin "đang xử lý"** sang trạng thái cuối:
+**Reply trong thread của khách (follow-up)**
+- Mỗi chu kỳ, bot đọc thread của các ca còn mở (trong `followup_days`).
+  - Reply của dev (`team_user_ids`) được lưu là `dev_reply`, tức bản trả lời thật.
+  - Reply của khách được lưu và chờ thread im lặng `FOLLOWUP_DEBOUNCE_SECONDS` giây.
+- Bot phân loại reply (`prompts/followup_triage.md`):
+  - *cảm ơn / đã ổn*: chỉ báo ngắn vào thread báo cáo;
+  - *thêm thông tin / vẫn lỗi / câu hỏi mới*: **điều tra follow-up** với toàn bộ thread + kết quả lần trước, rồi gửi phần thay đổi, báo cáo `.md` mới và tin gợi ý trả lời mới vào thread báo cáo.
+- Nếu reply cuối cùng là của dev, bot coi như dev đã xử lý và không điều tra lại.
 
-| Trạng thái | Ý nghĩa |
+**Đóng ca**: dev thả reaction `resolve_reaction` (mặc định ✅) vào tin gốc của khách, hoặc ca tự đóng khi hết `followup_days`.
+
+| Trạng thái tin gốc | Ý nghĩa |
 |---|---|
-| ✅ Đã phân tích xong | Báo cáo nằm ở tin nhắn bên dưới |
-| ❌ Gửi báo cáo thất bại | Phân tích xong nhưng Slack lỗi, xem log |
+| ⏳ Đang phân tích | Bot đã nhận yêu cầu |
+| 🔍 Đang review | Điều tra xong, đang review |
+| ✅ Đã phân tích xong | Báo cáo + gợi ý trả lời nằm trong thread |
+| ❌ Gửi báo cáo thất bại | Xem log |
 | ℹ️ Không phải sự cố | Điều tra sâu kết luận không cần xử lý |
 | ⚠️ Tạm dừng | Hết model khả dụng, bot tự thử lại ở chu kỳ sau |
-
-Tin nhắn đang điều tra dở được lưu trong `state.json` (key `pending`). Lần thử lại sẽ điều tra tiếp luôn, không phân loại lại và không gửi DM "đang xử lý" lần nữa.
 
 ---
 
@@ -32,70 +46,87 @@ Tin nhắn đang điều tra dở được lưu trong `state.json` (key `pending
 ```bash
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
-cp .env.example .env    # rồi điền token / mật khẩu
+cp .env.example .env    # điền token / secret
+venv/bin/python main.py --project crs --check-config
 ```
 
 Cần có sẵn trên máy:
 - CLI `agy` và/hoặc `claude` (mặc định tìm ở `~/.local/bin` hoặc trong `PATH`).
 - AWS CLI đã cấu hình, để agent đọc CloudWatch Logs.
-- Source code `gap-web-backend` / `gap-web-frontend` (mặc định `~/projects/...`).
+- Source code các repo khai báo ở `workspaces` của từng dự án.
 
-### Slack token
-- `SLACK_READ_TOKEN`: User token (`xoxp-...`) để **đọc** channel private. Nếu để trống, bot tự đọc `SLACK_BOT_TOKEN` trong `~/.gemini/config/mcp_config.json`.
-- `SLACK_SEND_TOKEN`: Bot token (`xoxb-...`) để **gửi** DM. Để trống thì dùng read token.
-
-Quyền cần có: `groups:read`, `groups:history`, `users:read`, `im:write`, `chat:write`, `files:write`.
-
-### DB Production (tùy chọn)
-Đặt `DB_ENABLED=true` và điền `DB_*`. Nếu DB nằm sau bastion thì thêm `DB_SSH_*`. Agent chỉ truy vấn qua `db_query.py`, có guardrail: chỉ cho `SELECT`/`WITH`, session read-only, timeout, tự thêm `LIMIT`, che các trường nhạy cảm.
+### Slack
+- `SLACK_READ_TOKEN` (user token `xoxp-...`) đọc channel khách, thread, reaction. Scope: `groups:history`, `channels:history`, `reactions:read`, `users:read`.
+- `SLACK_SEND_TOKEN` (bot token `xoxb-...`) gửi DM, gửi tin vào channel nội bộ, sửa tin, upload file. Scope: `chat:write`, `im:write`, `files:write`. Cần thêm `im:history` / `groups:history` nếu muốn đọc feedback trong thread báo cáo (giai đoạn 2).
+- Báo cáo vào channel nội bộ (`report.mode: channel|both`): mời bot vào channel đó (`/invite @<bot>`). **Không** mời bot vào channel khách.
 
 ---
 
 ## 3. Cấu hình
 
-Toàn bộ cấu hình nằm trong biến môi trường, đọc ở `config.py`. Thứ tự ưu tiên: **biến môi trường của process → file `.env` → giá trị mặc định trong code**. Biến để trống hoặc không khai báo thì dùng mặc định, nên `.env` chỉ cần ghi những gì muốn đổi.
+### Chung (`.env`, xem `.env.example`)
+Gồm token, model/agent (`AGENT_ORDER`, `CLAUDE_MODEL`, `AGY_MODEL`, effort, timeout), review, `SLACK_POLL_INTERVAL_SECONDS`, `FOLLOWUP_DEBOUNCE_SECONDS`, và secret của từng dự án (ví dụ `CRS_DB_*`).
 
-| Biến | Mặc định | Mô tả |
-|---|---|---|
-| `SLACK_CHANNEL_ID` | `C058U2VNY2F` | Channel giám sát |
-| `SLACK_ADMIN_USER_ID` | `U0BU64R6VFH` | Người nhận DM |
-| `SLACK_POLL_INTERVAL_SECONDS` | `300` | Chu kỳ poll ở daemon mode |
-| `SLACK_ATTACH_MARKDOWN_FILE` | `true` | Đính kèm báo cáo `.md` |
-| `AGENT_ORDER` | `antigravity,claude` | Thứ tự thử model |
-| `AGENT_TIMEOUT_SECONDS` | `1800` | Timeout bước điều tra sâu |
-| `AGENT_NO_MODEL_ALERT_COOLDOWN_SECONDS` | `3600` | Chống spam cảnh báo "hết model" |
-| `TRIAGE_TIMEOUT_SECONDS` | `300` | Timeout bước phân loại |
-| `TRIAGE_EFFORT` | `low` | Effort bước phân loại |
-| `AGY_ENABLED` / `CLAUDE_ENABLED` | `true` | Bật/tắt từng agent |
-| `AGY_BIN_PATH` / `CLAUDE_BIN_PATH` | *(tự tìm)* | Đường dẫn CLI |
-| `AGY_MODEL` | `gemini-4-hydrogen-medium` | Model agy |
-| `CLAUDE_MODEL` | `sonnet` | Model Claude |
-| `AGY_EFFORT` / `CLAUDE_EFFORT` | `medium` | Effort bước điều tra sâu |
-| `BACKEND_WORKSPACE` | `~/projects/gap-web-backend` | Code backend |
-| `FRONTEND_WORKSPACE` | `~/projects/gap-web-frontend` | Code frontend |
+### Theo dự án (`projects/<name>/project.yaml`)
+Xem đầy đủ ở [projects/crs/project.yaml](projects/crs/project.yaml) và mẫu [projects/_template/project.yaml](projects/_template/project.yaml).
 
-Lưu ý: model agy có hậu tố `-low` / `-medium` / `-high` thì effort đi theo tên model, `AGY_EFFORT` và `TRIAGE_EFFORT` bị bỏ qua. Danh sách model agy hiện có xem bằng `agy --print hi --model x`. Tên dạng `gemini-4-neon-high` hay `"Gemini 4 Neon (High)"` đều được nhận.
+| Khóa | Ý nghĩa |
+|---|---|
+| `slack.channels` | Channel khách cần theo dõi |
+| `slack.report.mode` | `dm` \| `channel` \| `both`: nơi nhận báo cáo |
+| `slack.report.dm_user_ids` / `channel_id` / `mention_user_ids` | Người nhận DM / channel **nội bộ** / người được tag |
+| `slack.report.mask_pii` | Che email/SĐT trong báo cáo. Mặc định bật cho channel, tắt cho DM |
+| `slack.alerts.dm_user_ids` | Nhận cảnh báo vận hành (hết model...) |
+| `slack.team_user_ids` | Dev/nội bộ: reply của họ là `dev_reply`, tin top-level của họ không được triage |
+| `slack.followup_days`, `slack.resolve_reaction` | Theo dõi thread bao lâu, reaction đóng ca |
+| `languages.report` / `languages.client_reply` | `vi` / `en`: ngôn ngữ báo cáo và tin trả lời khách |
+| `workspaces` | Repo agent được đọc |
+| `code_hints` | Gợi ý nơi tìm code, đưa vào prompt |
+| `database` | Kết nối DB read-only (chỉ ghi **tên biến env**, không ghi secret) |
+| `logs` | Nguồn log (hiện hỗ trợ `cloudwatch`) |
+| `fix_priority` | Thứ tự ưu tiên cách xử lý: `ui`, `command`, `sql`, `code` |
+| `agent` | (tùy chọn) ghi đè cấu hình agent chung |
+
+**Guardrail:** bot báo lỗi và không chạy nếu `report.channel_id` trùng một channel trong `slack.channels`.
+
+### Knowledge (`projects/<name>/knowledge/*.md`)
+`overview.md` được chèn thẳng vào prompt. Các file khác chỉ đưa danh sách để agent tự đọc khi cần: `data-model.md`, `roles-and-ui.md`, `runbook.md`. Mỗi khi xử lý xong một ca đáng nhớ, bổ sung vào `runbook.md`.
+
+### Onboard dự án mới
+```bash
+cp -r projects/_template projects/<ten>
+# sửa project.yaml (name = tên thư mục, enabled: true), điền knowledge/*.md, thêm secret vào .env
+venv/bin/python main.py --project <ten> --check-config
+venv/bin/python main.py --project <ten> --test "..." --no-slack
+```
 
 ---
 
 ## 4. Cách chạy
 
 ```bash
-# Quét 1 lần rồi thoát (hợp với cron / kiểm tra nhanh)
-venv/bin/python bot_daemon.py --once
+venv/bin/python main.py --list-projects
+venv/bin/python main.py --project crs --check-config
 
-# Quét lại từ đầu (xóa state.json)
-venv/bin/python bot_daemon.py --reset-state --once
+# Test 1 tin nhắn tự nhập (--no-slack: chỉ in ra terminal)
+venv/bin/python main.py --project crs --test "Candidate x@y.com bị lỗi khi move sang Matchmaker" --sender "Simone Blackburn" --no-slack
+venv/bin/python manual_test.py --project crs [--no-slack]     # menu tin nhắn mẫu (projects/crs/test_messages.yaml)
 
-# Chạy liên tục theo SLACK_POLL_INTERVAL_SECONDS
-venv/bin/python bot_daemon.py --daemon
-nohup venv/bin/python bot_daemon.py --daemon > bot.log 2>&1 &
+# Điều tra / follow-up thủ công theo permalink một thread Slack
+venv/bin/python main.py --project crs --thread "https://<workspace>.slack.com/archives/C.../p..." [--force] [--no-slack]
 
-# Test 1 tin nhắn tự nhập, không cần chờ Slack (--no-slack để chỉ in ra terminal)
-venv/bin/python bot_daemon.py --test "Candidate x@y.com bị lỗi khi move sang Matchmaker" --sender "Simone Blackburn"
+# Quét 1 lần / chạy liên tục
+venv/bin/python main.py --project crs --once
+venv/bin/python main.py --all --daemon
+nohup venv/bin/python main.py --all --daemon > bot.log 2>&1 &
+```
 
-# Menu test với các tin nhắn mẫu thực tế
-venv/bin/python manual_test.py [--no-slack]
+- Lần đầu theo dõi một channel (chưa có `state/<project>.json`), bot **chỉ xử lý tin mới từ thời điểm chạy**. Muốn xử lý cả tin cũ thì thêm `--since-hours N`. `--reset-state` xóa state để lần chạy sau coi như lần đầu.
+- `--thread`: thread chưa có incident thì điều tra lần đầu (tin gốc + toàn bộ reply). Đã có incident thì xử lý reply mới của khách, bỏ qua debounce. `--force` chạy follow-up cả khi không có reply mới.
+
+### Kiểm tra không cần Slack/model
+```bash
+venv/bin/python -m tests.test_pipeline_offline
 ```
 
 ---
@@ -103,20 +134,28 @@ venv/bin/python manual_test.py [--no-slack]
 ## 5. Cấu trúc thư mục
 
 ```
-slack-issue-investigator/
-├── bot_daemon.py              # Entrypoint: vòng poll, triage -> ack -> điều tra -> báo cáo
-├── config.py                  # Đọc cấu hình từ env / .env, có giá trị mặc định
-├── cli_agents.py              # Chuỗi agent agy -> Claude CLI: prompt, phát hiện rate limit, fallback
-├── schema_triage.json         # Output schema bước phân loại nhanh
-├── schema_investigation.json  # Output schema bước điều tra sâu
-├── notifier.py                # DM "đang xử lý", báo cáo sự cố, cảnh báo hết model
-├── slack_client.py            # Wrapper Slack Web API (đọc channel, DM, chat.update, upload file)
-├── slack_formatter.py         # Block Kit / plain text / Markdown cho báo cáo
-├── db_query.py                # CLI tra cứu DB Production read-only cho agent
-├── db_executor.py             # Kết nối Postgres (+ SSH tunnel) và guardrail query
-├── manual_test.py             # Test thủ công với tin nhắn mẫu
-├── classifier.py              # (legacy) Phân loại qua Gemini API, không nằm trong luồng chính
-├── investigator.py            # (legacy) Điều tra qua Gemini API, không nằm trong luồng chính
-├── .env.example               # Mẫu biến môi trường
-└── state.json                 # (runtime, không commit) cursor tin đã xử lý + tin đang dở
+ai-incident-assistant/
+├── main.py                    # Entrypoint: --project/--all, --test, --thread, --once, --daemon
+├── manual_test.py             # Menu test với tin nhắn mẫu của dự án
+├── core/
+│   ├── config.py              # Cấu hình chung (.env) + load_project() đọc project.yaml, guardrail cấu hình
+│   ├── pipeline.py            # Luồng: tin mới, follow-up thread, đóng ca, --thread thủ công
+│   ├── agents.py              # Agent CLI (agy/claude), fallback, review
+│   ├── prompts.py             # Render prompts/*.md với context dự án
+│   ├── incident_store.py      # SQLite: incidents + incident_events + FTS
+│   ├── notifier.py            # Gửi tới nơi nhận báo cáo (DM/channel nội bộ), che PII
+│   ├── slack_client.py        # Slack Web API
+│   ├── slack_formatter.py     # Block Kit / text / Markdown
+│   └── state.py               # Cursor poll theo dự án
+├── prompts/                   # Template prompt (_context, triage, investigate, review, followup_triage, followup)
+├── schemas/                   # JSON schema output của agent
+├── tools/
+│   ├── db_query.py            # CLI tra cứu DB read-only cho agent: --project <name> "SELECT ..."
+│   └── db_executor.py         # Guardrail: chỉ SELECT/WITH, read-only, timeout, LIMIT, mask
+├── projects/
+│   ├── crs/                   # project.yaml, knowledge/, test_messages.yaml
+│   └── _template/
+├── tests/                     # Kiểm tra offline
+├── state/                     # (runtime) cursor poll từng dự án
+└── data/incidents.db          # (runtime) kho sự cố
 ```
