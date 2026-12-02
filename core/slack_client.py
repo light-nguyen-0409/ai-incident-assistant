@@ -1,5 +1,5 @@
-import os
 import json
+import re
 import time
 import socket
 import urllib.request
@@ -9,71 +9,32 @@ import http.client
 from typing import Optional, Dict, Any, List
 
 class SlackClient:
-    def __init__(self, read_token: Optional[str] = None, send_token: Optional[str] = None):
-        self.read_token = read_token or self._resolve_read_token()
-        self.send_token = send_token or self._resolve_send_token() or self.read_token
+    """Wrapper Slack Web API.
 
-        if not self.read_token:
-            raise ValueError("Không tìm thấy Slack Read Token. Vui lòng kiểm tra SLACK_READ_TOKEN hoặc mcp_config.json")
+    - read_token (user token xoxp-...): đọc channel khách, thread, reaction, permalink.
+    - send_token (bot token xoxb-...): gửi/sửa tin, mở DM, upload file. Để trống thì dùng read_token.
+    """
 
+    def __init__(self, read_token: str, send_token: Optional[str] = None):
+        if not read_token:
+            raise ValueError("Thiếu Slack read token (xem slack.read_token_env trong project.yaml và .env)")
+        self.read_token = read_token
+        self.send_token = send_token or read_token
         self._dm_channel_cache: Dict[str, str] = {}
         self._user_cache: Dict[str, str] = {}
 
-    def _get_env_file_values(self) -> Dict[str, str]:
-        vals = {}
-        env_path = os.path.join(os.path.dirname(__file__), ".env")
-        if os.path.exists(env_path):
-            with open(env_path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if "=" in line and not line.startswith("#"):
-                        k, v = line.split("=", 1)
-                        vals[k.strip()] = v.strip().strip('"').strip("'")
-        return vals
-
-    def _resolve_read_token(self) -> Optional[str]:
-        # 1. Environment variable
-        token = os.environ.get("SLACK_READ_TOKEN") or os.environ.get("SLACK_USER_TOKEN")
-        if token:
-            return token.strip()
-
-        # 2. .env file
-        env_vals = self._get_env_file_values()
-        if "SLACK_READ_TOKEN" in env_vals and env_vals["SLACK_READ_TOKEN"]:
-            return env_vals["SLACK_READ_TOKEN"]
-        if "SLACK_USER_TOKEN" in env_vals and env_vals["SLACK_USER_TOKEN"]:
-            return env_vals["SLACK_USER_TOKEN"]
-
-        # 3. ~/.gemini/config/mcp_config.json
-        mcp_path = os.path.expanduser("~/.gemini/config/mcp_config.json")
-        if os.path.exists(mcp_path):
-            try:
-                with open(mcp_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    val = data.get("mcpServers", {}).get("slack", {}).get("env", {}).get("SLACK_BOT_TOKEN")
-                    if val:
-                        return val.strip()
-            except Exception:
-                pass
-
-        return None
-
-    def _resolve_send_token(self) -> Optional[str]:
-        # 1. Environment variable
-        token = os.environ.get("SLACK_SEND_TOKEN") or os.environ.get("SLACK_BOT_TOKEN")
-        if token and token.startswith("xoxb-"):
-            return token.strip()
-
-        # 2. .env file
-        env_vals = self._get_env_file_values()
-        if "SLACK_SEND_TOKEN" in env_vals and env_vals["SLACK_SEND_TOKEN"]:
-            return env_vals["SLACK_SEND_TOKEN"]
-        if "SLACK_BOT_TOKEN" in env_vals and env_vals["SLACK_BOT_TOKEN"]:
-            val = env_vals["SLACK_BOT_TOKEN"]
-            if val.startswith("xoxb-"):
-                return val
-
-        return None
+    @staticmethod
+    def parse_permalink(url: str) -> Optional[Dict[str, str]]:
+        """Tách channel và ts từ permalink Slack.
+        https://x.slack.com/archives/C123/p1700000000123456?thread_ts=1700000000.123456&cid=C123
+        -> {"channel": "C123", "ts": "1700000000.123456", "thread_ts": "..."}"""
+        m = re.search(r"/archives/([A-Z0-9]+)/p(\d{10})(\d{6})", url or "")
+        if not m:
+            return None
+        ts = f"{m.group(2)}.{m.group(3)}"
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        thread_ts = (q.get("thread_ts") or [ts])[0]
+        return {"channel": m.group(1), "ts": ts, "thread_ts": thread_ts}
 
     def _api_call(
         self,
@@ -218,78 +179,68 @@ class SlackClient:
         print(f"[SlackClient] Lỗi mở DM với user {user_id}: {res.get('error')}")
         return None
 
-    def send_dm(
+    def post_message(
         self,
-        user_id: str,
+        channel_id: str,
         text: str,
         blocks: Optional[List[Dict[str, Any]]] = None,
-        max_attempts: int = 3
-    ) -> bool:
-        """
-        Gửi DM tới user trên Slack.
-        Hỗ trợ:
-        - Tự động mention user trong text để kích hoạt popup/chuông
-        - Gửi Block Kit rich UI
-        - Tự động Fallback về Plain Text/Markdown nếu Slack từ chối blocks (invalid_blocks, msg_too_long)
-        - Cơ chế Retry nhiều lần nếu gặp lỗi mạng hoặc lỗi API tạm thời
-        """
-        notification_text = f"<@{user_id}> {text}"
+        thread_ts: Optional[str] = None,
+        max_attempts: int = 3,
+    ) -> Optional[Dict[str, str]]:
+        """Gửi tin vào channel/DM (bằng send_token). Trả về {"channel", "ts"} hoặc None.
+        Slack từ chối blocks (invalid_blocks, msg_too_long...) thì tự gửi lại dạng text."""
+        payload: Dict[str, Any] = {"channel": channel_id, "text": text}
+        if blocks:
+            payload["blocks"] = blocks
+        if thread_ts:
+            payload["thread_ts"] = thread_ts
 
         for attempt in range(1, max_attempts + 1):
-            dm_channel_id = self.open_dm(user_id)
-            if not dm_channel_id:
-                if attempt < max_attempts:
-                    time.sleep(1.5 * attempt)
-                    continue
-                return False
-
-            payload: Dict[str, Any] = {
-                "channel": dm_channel_id,
-                "text": notification_text
-            }
-            if blocks:
-                payload["blocks"] = blocks
-
             res = self._api_call("chat.postMessage", token=self.send_token, data=payload, is_json=True)
-
             if res.get("ok"):
-                return True
+                return {"channel": res.get("channel", channel_id), "ts": res.get("ts", "")}
 
             err = res.get("error", "unknown")
-            meta = res.get("response_metadata", {}).get("messages", [])
-            err_details = res.get("errors", [])
-            print(f"[SlackClient] Lỗi gửi DM đến {user_id} (lần {attempt}/{max_attempts}): error={err}, meta={meta}, details={err_details}")
-
-            # Nếu lỗi xuất phát từ blocks (invalid_blocks, msg_too_long, invalid_arguments...)
-            if blocks and err in ("invalid_blocks", "msg_too_long", "invalid_arguments", "fatal_error"):
-                print(f"[SlackClient] ⚠️ Slack từ chối blocks do giới hạn định dạng ({err}). Tự động Fallback sang gửi Plain Text Markdown...")
-                fallback_payload = {
-                    "channel": dm_channel_id,
-                    "text": notification_text
-                }
-                res_fb = self._api_call("chat.postMessage", token=self.send_token, data=fallback_payload, is_json=True)
-                if res_fb.get("ok"):
-                    print(f"[SlackClient] ✅ Đã gửi báo cáo qua Fallback Plain Text thành công đến {user_id}!")
-                    return True
-                else:
-                    print(f"[SlackClient] ❌ Gửi Fallback Plain Text cũng thất bại: {res_fb.get('error')}")
-
+            print(f"[SlackClient] Lỗi gửi tin tới {channel_id} (lần {attempt}/{max_attempts}): error={err}, "
+                  f"meta={res.get('response_metadata', {}).get('messages', [])}")
+            if "blocks" in payload and err in ("invalid_blocks", "msg_too_long", "invalid_arguments", "fatal_error"):
+                print("[SlackClient] ⚠️ Slack từ chối blocks, gửi lại dạng text...")
+                payload.pop("blocks", None)
+                continue
+            if err in ("channel_not_found", "not_in_channel", "is_archived", "invalid_auth", "missing_scope"):
+                return None
             if attempt < max_attempts:
                 time.sleep(2.0 * attempt)
+        return None
 
-        return False
+    def get_replies(self, channel_id: str, thread_ts: str, limit: int = 200) -> List[Dict[str, Any]]:
+        """Toàn bộ tin trong thread (tin gốc đứng đầu), đọc bằng read_token."""
+        messages: List[Dict[str, Any]] = []
+        cursor = None
+        while True:
+            params: Dict[str, Any] = {"channel": channel_id, "ts": thread_ts, "limit": min(limit, 200)}
+            if cursor:
+                params["cursor"] = cursor
+            res = self._api_call("conversations.replies", token=self.read_token, params=params)
+            if not res.get("ok"):
+                print(f"[SlackClient] Lỗi đọc thread {channel_id}/{thread_ts}: {res.get('error')}")
+                return messages
+            messages.extend(res.get("messages", []))
+            cursor = (res.get("response_metadata") or {}).get("next_cursor")
+            if not cursor or len(messages) >= limit:
+                return messages
 
-    def post_dm(self, user_id: str, text: str, mention: bool = True) -> Optional[Dict[str, str]]:
-        """Gửi DM text đơn giản, trả về {"channel", "ts"} để có thể cập nhật lại tin nhắn sau (chat.update)."""
-        dm_channel_id = self.open_dm(user_id)
-        if not dm_channel_id:
-            return None
-        payload = {"channel": dm_channel_id, "text": f"<@{user_id}> {text}" if mention else text}
-        res = self._api_call("chat.postMessage", token=self.send_token, data=payload, is_json=True)
-        if not res.get("ok"):
-            print(f"[SlackClient] Lỗi gửi DM đến {user_id}: {res.get('error')}")
-            return None
-        return {"channel": res.get("channel", dm_channel_id), "ts": res.get("ts", "")}
+    def get_message(self, channel_id: str, ts: str) -> Optional[Dict[str, Any]]:
+        """Lấy đúng 1 tin (kể cả tin nằm trong thread)."""
+        replies = self.get_replies(channel_id, ts, limit=1)
+        for m in replies:
+            if m.get("ts") == ts:
+                return m
+        return replies[0] if replies else None
+
+    def get_permalink(self, channel_id: str, ts: str) -> Optional[str]:
+        res = self._api_call("chat.getPermalink", token=self.read_token, params={"channel": channel_id, "message_ts": ts})
+        return res.get("permalink") if res.get("ok") else None
 
     def update_message(self, channel_id: str, ts: str, text: str) -> bool:
         """Sửa nội dung tin nhắn bot đã gửi trước đó."""
@@ -308,7 +259,8 @@ class SlackClient:
         content: str,
         filename: str = "investigation_report.md",
         title: str = "Báo cáo điều tra sự cố kỹ thuật",
-        initial_comment: Optional[str] = None
+        initial_comment: Optional[str] = None,
+        thread_ts: Optional[str] = None,
     ) -> bool:
         """
         Upload file (.md, .txt, .log) tới channel hoặc DM user bằng modern Slack file upload API:
@@ -363,6 +315,8 @@ class SlackClient:
         }
         if initial_comment:
             complete_data["initial_comment"] = initial_comment
+        if thread_ts:
+            complete_data["thread_ts"] = thread_ts
 
         res_step3 = self._api_call("files.completeUploadExternal", token=self.send_token, data=complete_data, is_json=True)
         if not res_step3.get("ok"):

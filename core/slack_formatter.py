@@ -30,7 +30,7 @@ class SlackMessageFormatter:
         dt_str = datetime.datetime.fromtimestamp(message_ts).strftime("%Y-%m-%d %H:%M:%S")
         summary = issue_info.get("summary", "Phát hiện sự cố kỹ thuật mới")
         error_text = issue_info.get("error_text")
-        project = issue_info.get("project", "CRS")
+        project = (issue_info.get("project") or "N/A")
         verified_by_db = investigation.get("verified_by_db", False)
         need_user_input = investigation.get("need_user_input", False)
         question_for_client = investigation.get("question_for_client")
@@ -172,7 +172,7 @@ class SlackMessageFormatter:
 
         # 4. Context tin nhắn gốc, AI Engine & Chỉ dẫn file đính kèm
         preview_raw = SlackMessageFormatter._truncate(raw_message.replace("\n", " ").strip(), 160)
-        llm_model = investigation.get("llm_model", "Antigravity")
+        llm_model = investigation.get("llm_model", "agent")
         context_elements = [
             {
                 "type": "mrkdwn",
@@ -182,7 +182,7 @@ class SlackMessageFormatter:
         if is_hybrid:
             context_elements.append({
                 "type": "mrkdwn",
-                "text": "📄 *Chi tiết kỹ thuật & bằng chứng DB đầy đủ đã được đính kèm trong file .md bên dưới* 👇"
+                "text": "📄 *Báo cáo đầy đủ (.md) và tin gợi ý trả lời khách ở các tin bên dưới* 👇"
             })
 
         blocks.append({
@@ -207,7 +207,7 @@ class SlackMessageFormatter:
         dt_str = datetime.datetime.fromtimestamp(message_ts).strftime("%Y-%m-%d %H:%M:%S")
         summary = issue_info.get("summary", "Phát hiện sự cố kỹ thuật mới")
         error_text = issue_info.get("error_text")
-        project = issue_info.get("project", "CRS")
+        project = (issue_info.get("project") or "N/A")
         verified_by_db = investigation.get("verified_by_db", False)
         root_cause = investigation.get("root_cause", "")
         primary_file = investigation.get("primary_file", "")
@@ -216,7 +216,7 @@ class SlackMessageFormatter:
         verified_data = investigation.get("verified_db_data", {})
         findings = verified_data.get("key_findings", [])
         question_for_client = investigation.get("question_for_client")
-        llm_model = investigation.get("llm_model", "Antigravity")
+        llm_model = investigation.get("llm_model", "agent")
 
         badge = "🎯 *[SỰ CỐ ĐÃ ĐIỀU TRA QUA DB & CODE]*" if verified_by_db else "🚨 *[KHÁCH HÀNG BÁO SỰ CỐ]*"
         sections = [
@@ -273,7 +273,7 @@ class SlackMessageFormatter:
         dt_str = datetime.datetime.fromtimestamp(message_ts).strftime("%Y-%m-%d %H:%M:%S")
         summary = issue_info.get("summary", "Phát hiện sự cố kỹ thuật mới")
         error_text = issue_info.get("error_text")
-        project = issue_info.get("project", "CRS")
+        project = (issue_info.get("project") or "N/A")
         verified_by_db = investigation.get("verified_by_db", False)
         root_cause = investigation.get("root_cause", "")
         primary_file = investigation.get("primary_file", "N/A")
@@ -282,7 +282,7 @@ class SlackMessageFormatter:
         verified_data = investigation.get("verified_db_data", {})
         findings = verified_data.get("key_findings", [])
         question_for_client = investigation.get("question_for_client")
-        llm_model = investigation.get("llm_model", "Antigravity")
+        llm_model = investigation.get("llm_model", "agent")
         full_report = investigation.get("full_markdown_report")
 
         # 1. Nếu AI Engine đã sinh sẵn full_markdown_report theo prompt chuyên sâu trên CLI:
@@ -294,7 +294,7 @@ class SlackMessageFormatter:
             # Thêm tin nhắn gốc và footer nếu chưa có
             if raw_message not in cleaned_report:
                 cleaned_report += f"\n\n---\n\n### 💬 Nội dung tin nhắn gốc từ khách hàng\n```\n{raw_message.strip()}\n```"
-            cleaned_report += f"\n\n---\n*Báo cáo được tự động khởi tạo bởi Antigravity SRE Bot ({llm_model}) vào lúc {dt_str}.*"
+            cleaned_report += f"\n\n---\n*Báo cáo được tự động khởi tạo bởi AI Incident Assistant ({llm_model}) vào lúc {dt_str}.*"
             return cleaned_report
 
         # 2. Ngược lại, cấu trúc hóa dữ liệu thành văn phong Senior SRE chuẩn chỉnh:
@@ -377,7 +377,40 @@ class SlackMessageFormatter:
             f"```",
             f"",
             f"---",
-            f"*Báo cáo được tự động khởi tạo bởi Antigravity SRE Bot ({llm_model}) vào lúc {dt_str}.*"
+            f"*Báo cáo được tự động khởi tạo bởi AI Incident Assistant ({llm_model}) vào lúc {dt_str}.*"
         ])
 
         return "\n".join(md)
+
+    @staticmethod
+    def format_client_reply(reply: str, permalink: Optional[str] = None, is_question: bool = False) -> str:
+        """Tin gợi ý trả lời khách: để trong code block để dev copy nguyên văn."""
+        where = f" (copy rồi trả lời trong <{permalink}|thread của khách>)" if permalink else " (copy rồi trả lời trong thread của khách)"
+        label = "❓ *Gợi ý hỏi lại khách*" if is_question else "💬 *Gợi ý trả lời khách*"
+        body = reply.strip().replace("```", "'''")
+        return f"{label}{where}:\n```\n{body}\n```"
+
+    @staticmethod
+    def format_followup_summary(
+        category: str,
+        new_replies_text: str,
+        investigation: Dict[str, Any],
+    ) -> str:
+        """Tóm tắt follow-up: khách nói gì thêm, điều gì thay đổi."""
+        changed = investigation.get("root_cause_changed")
+        badge = "🔄 *Kết luận đã thay đổi*" if changed else "✅ *Kết luận cũ vẫn đúng*" if changed is False else ""
+        parts = [
+            f"🧵 *Follow-up: khách trả lời thêm* (`{category}`)",
+            "> " + SlackMessageFormatter._truncate(new_replies_text, 800).replace("\n", "\n> "),
+        ]
+        if badge:
+            parts.append(badge)
+        if investigation.get("what_changed"):
+            parts.append(f"*Điều gì thay đổi:* {SlackMessageFormatter._truncate(investigation['what_changed'], 1500)}")
+        if investigation.get("root_cause"):
+            parts.append(f"*Nguyên nhân (cập nhật):* {SlackMessageFormatter._truncate(investigation['root_cause'], 1200)}")
+        plan = investigation.get("action_plan") or []
+        if plan:
+            parts.append("*Việc cần làm:*\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(plan, 1)))
+        parts.append(f"_⚡ {investigation.get('llm_model', 'agent')}_")
+        return SlackMessageFormatter._truncate("\n".join(parts), 3900)

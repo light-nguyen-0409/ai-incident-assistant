@@ -1,6 +1,5 @@
 import os
 import re
-import json
 from typing import Dict, Any, List, Optional, Tuple
 
 # Import psycopg2 and sshtunnel conditionally
@@ -32,33 +31,12 @@ class DBExecutor:
         "sessions", "failed_jobs"
     ]
 
-    def __init__(self, config: Optional[Dict[str, Any]] = None):
-        self.config = config or {}
-        self.env = self._load_env()
-        self.is_enabled = self._resolve_bool("DB_ENABLED", default=False)
-        self.ssh_tunnel = None
-
-    def _load_env(self) -> Dict[str, str]:
-        env_dict = {}
-        env_path = os.path.join(os.path.dirname(__file__), ".env")
-        if os.path.exists(env_path):
-            with open(env_path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if "=" in line and not line.startswith("#"):
-                        k, v = line.split("=", 1)
-                        # Loại bỏ comment inline ở cuối dòng
-                        if "#" in v:
-                            v = v.split("#", 1)[0]
-                        env_dict[k.strip()] = v.strip().strip('"').strip("'")
-        return env_dict
-
-    def _get_val(self, key: str, default: str = "") -> str:
-        return os.environ.get(key) or self.env.get(key) or self.config.get(key.lower(), default)
-
-    def _resolve_bool(self, key: str, default: bool = False) -> bool:
-        v = self._get_val(key, str(default)).lower()
-        return v in ("true", "1", "yes", "on")
+    def __init__(self, settings: Dict[str, Any]):
+        """settings: kết quả của ProjectConfig.resolve_db_settings()."""
+        self.settings = settings or {}
+        self.is_enabled = bool(self.settings.get("enabled"))
+        if self.is_enabled and self.settings.get("engine", "postgres") != "postgres":
+            raise ValueError(f"DB engine `{self.settings.get('engine')}` chưa được hỗ trợ (hiện chỉ có postgres).")
 
     def validate_query(self, query: str) -> Tuple[bool, str, str]:
         """
@@ -125,19 +103,22 @@ class DBExecutor:
             print("[DBExecutor] Warning: psycopg2-binary chưa được cài đặt trong môi trường này.")
             return []
 
-        db_host = self._get_val("DB_HOST", "127.0.0.1")
-        db_port = int(self._get_val("DB_PORT", "5432"))
-        db_name = self._get_val("DB_NAME", "")
-        db_user = self._get_val("DB_USER", "")
-        db_password = self._get_val("DB_PASSWORD", "")
+        st = self.settings
+        db_host = st.get("host", "127.0.0.1")
+        db_port = int(st.get("port", 5432))
+        db_name = st.get("name", "")
+        db_user = st.get("user", "")
+        db_password = st.get("password", "")
+        timeout_ms = int(st.get("statement_timeout_ms", 3000))
 
-        ssh_enabled = self._resolve_bool("DB_SSH_ENABLED", default=False)
-        ssh_host = self._get_val("DB_SSH_HOST", "")
-        ssh_port = int(self._get_val("DB_SSH_PORT", "22"))
-        ssh_user = self._get_val("DB_SSH_USER", "")
-        ssh_key_path = os.path.expanduser(self._get_val("DB_SSH_KEY_PATH", "~/.ssh/id_rsa"))
-        remote_host = self._get_val("DB_REMOTE_HOST", "127.0.0.1")
-        remote_port = int(self._get_val("DB_REMOTE_PORT", "5432"))
+        ssh = st.get("ssh") or {}
+        ssh_enabled = bool(ssh.get("enabled"))
+        ssh_host = ssh.get("host", "")
+        ssh_port = int(ssh.get("port", 22))
+        ssh_user = ssh.get("user", "")
+        ssh_key_path = os.path.expanduser(ssh.get("key_path") or "~/.ssh/id_rsa")
+        remote_host = ssh.get("remote_host", "127.0.0.1")
+        remote_port = int(ssh.get("remote_port", 5432))
 
         tunnel = None
         conn = None
@@ -174,8 +155,8 @@ class DBExecutor:
             conn.set_session(readonly=True, autocommit=True)
 
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                # Hard limit statement timeout: 3000ms (3 giây)
-                cur.execute("SET statement_timeout = '3000ms';")
+                # Hard limit statement timeout (mặc định 3000ms)
+                cur.execute(f"SET statement_timeout = '{timeout_ms}ms';")
 
                 for query in queries:
                     is_safe, reason, safe_q = self.validate_query(query)

@@ -1,0 +1,60 @@
+# Mẫu cấu hình dự án. Cách onboard dự án mới:
+#   1. cp -r projects/_template projects/<ten-du-an>
+#   2. Sửa file này (name phải trùng tên thư mục), điền knowledge/*.md
+#   3. Thêm secret (DB...) vào .env theo đúng tên biến khai báo bên dưới
+#   4. Kiểm tra: venv/bin/python main.py --project <ten-du-an> --check-config
+name: ten-du-an
+display_name: "Tên hiển thị của hệ thống"
+enabled: false               # bật khi đã cấu hình xong
+
+slack:
+  channels: ["CXXXXXXXXXX"]  # channel khách cần theo dõi
+  report:
+    mode: dm                 # dm | channel | both
+    dm_user_ids: ["UXXXXXXXXXX"]
+    channel_id: ""           # channel NỘI BỘ (bắt buộc khi mode=channel/both), không được là channel khách
+    mention_user_ids: []
+  alerts:
+    dm_user_ids: ["UXXXXXXXXXX"]
+  team_user_ids: ["UXXXXXXXXXX"]   # dev/nội bộ trong channel khách
+  followup_days: 7
+  resolve_reaction: white_check_mark
+  read_token_env: SLACK_READ_TOKEN
+  send_token_env: SLACK_SEND_TOKEN
+
+languages:
+  report: vi                 # vi | en
+  client_reply: en           # vi | en
+
+workspaces:
+  backend: ~/projects/<repo-backend>
+  # frontend: ~/projects/<repo-frontend>
+
+code_hints:
+  - "Mô tả ngắn nơi tìm code quan trọng (service, controller, job, command...)"
+
+database:
+  enabled: false
+  engine: postgres           # hiện chỉ hỗ trợ postgres
+  host_env: XXX_DB_HOST
+  port_env: XXX_DB_PORT
+  name_env: XXX_DB_NAME
+  user_env: XXX_DB_USER      # nên là user read-only
+  password_env: XXX_DB_PASSWORD
+  # ssh:
+  #   enabled_env: XXX_DB_SSH_ENABLED
+  #   host_env: XXX_DB_SSH_HOST
+  #   port_env: XXX_DB_SSH_PORT
+  #   user_env: XXX_DB_SSH_USER
+  #   key_path_env: XXX_DB_SSH_KEY_PATH
+  #   remote_host_env: XXX_DB_REMOTE_HOST
+  #   remote_port_env: XXX_DB_REMOTE_PORT
+
+logs: []
+#  - type: cloudwatch
+#    log_group: /ecs/<service>
+#    region: eu-west-2
+#    description: "Log backend production"
+
+fix_priority: [ui, command, sql, code]
+knowledge_dir: knowledge

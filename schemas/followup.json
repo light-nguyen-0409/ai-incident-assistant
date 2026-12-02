@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "FollowupInvestigationResult",
+  "type": "object",
+  "properties": {
+    "is_issue": {
+      "type": "boolean",
+      "description": "True nếu tin nhắn là báo lỗi, sự cố kỹ thuật hoặc yêu cầu kiểm tra hệ thống. False nếu chỉ là chào hỏi, trao đổi công việc, release note hoặc cuộc trò chuyện thông thường."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Tóm tắt sự cố ngắn gọn (1-2 câu), theo ngôn ngữ báo cáo trong prompt."
+    },
+    "error_text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Nội dung lỗi kỹ thuật hoặc thông báo lỗi cụ thể được trích dẫn (nếu có)."
+    },
+    "project": {
+      "type": "string",
+      "description": "Tên dự án/tính năng liên quan."
+    },
+    "final_root_cause": {
+      "type": "string",
+      "description": "Nguyên nhân gốc rễ cụ thể theo ngôn ngữ báo cáo trong prompt sau khi đối chiếu code và dữ liệu."
+    },
+    "primary_file": {
+      "type": "string",
+      "description": "Đường dẫn file mã nguồn trọng tâm liên quan trực tiếp đến lỗi."
+    },
+    "verified_db_findings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Danh sách các bằng chứng cụ thể thu thập được từ database hoặc log hệ thống theo ngôn ngữ báo cáo trong prompt."
+    },
+    "action_plan": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Các bước cụ thể để khắc phục, theo ngôn ngữ báo cáo trong prompt, đúng thứ tự ưu tiên nêu trong prompt (UI/role có sẵn -> command có sẵn -> SQL hotfix chỉ khi bất khả kháng -> sửa code triệt để)."
+    },
+    "detailed_explanation": {
+      "type": "string",
+      "description": "Giải thích kỹ thuật chi tiết về cơ chế phát sinh lỗi theo ngôn ngữ báo cáo trong prompt."
+    },
+    "need_user_input": {
+      "type": "boolean",
+      "description": "True nếu cần người dùng / client cung cấp thêm thông tin làm rõ."
+    },
+    "question_for_client": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Câu hỏi cụ thể cần hỏi lại client nếu need_user_input=true (ngôn ngữ báo cáo)."
+    },
+    "full_markdown_report": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Báo cáo đầy đủ MỚI thay thế bản cũ, bắt đầu bằng mục '### 0. Cập nhật từ reply mới', sau đó 4 mục như lần điều tra đầu. Không chứa tin trả lời khách."
+    },
+    "client_reply": {
+      "type": "string",
+      "description": "Tin trả lời mới cho khách, trả lời đúng vào reply mới nhất của khách (ngôn ngữ trả lời khách, 3-6 câu, gửi được ngay)."
+    },
+    "what_changed": {
+      "type": "string",
+      "description": "Thông tin mới làm thay đổi gì so với kết luận trước, hoặc vì sao kết luận cũ vẫn đúng (ngôn ngữ báo cáo)."
+    },
+    "root_cause_changed": {
+      "type": "boolean",
+      "description": "True nếu nguyên nhân gốc rễ khác với lần điều tra trước."
+    }
+  },
+  "required": [
+    "is_issue",
+    "summary",
+    "project",
+    "final_root_cause",
+    "primary_file",
+    "verified_db_findings",
+    "action_plan",
+    "detailed_explanation",
+    "need_user_input",
+    "client_reply",
+    "what_changed",
+    "root_cause_changed"
+  ]
+}

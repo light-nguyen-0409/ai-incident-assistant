@@ -1,0 +1,68 @@
+name: crs
+display_name: "CRS (GAP Personnel – gap-web-backend / gap-web-frontend)"
+enabled: true
+
+slack:
+  # Channel khách cần theo dõi (đọc bằng user token)
+  channels: ["C058U2VNY2F"]   # gappersonnel-nexus
+  report:                     # nơi nhận báo cáo
+    mode: dm                  # dm | channel | both
+    dm_user_ids: ["U0BU64R6VFH"]
+    channel_id: ""            # channel NỘI BỘ của team (bắt buộc khi mode=channel/both). KHÔNG được là channel khách.
+    mention_user_ids: []      # tag ai khi đăng báo cáo vào channel
+    # mask_pii: true          # che email/SĐT trong báo cáo. Mặc định: bật khi đăng vào channel, tắt với DM.
+  alerts:                     # cảnh báo vận hành (hết model, lỗi bot)
+    dm_user_ids: ["U0BU64R6VFH"]
+  # Dev/nội bộ: reply của họ trong thread khách được lưu là dev_reply (bản trả lời thật), không phải tin khách.
+  team_user_ids: ["U0BU64R6VFH"]
+  followup_days: 7            # theo dõi reply trong thread khách bao nhiêu ngày
+  resolve_reaction: white_check_mark   # dev thả reaction này vào tin gốc của khách -> đóng ca
+  read_token_env: SLACK_READ_TOKEN
+  send_token_env: SLACK_SEND_TOKEN
+
+languages:
+  report: vi
+  client_reply: en
+
+# Repo agent được đọc (--add-dir). Thư mục làm việc của agent là repo đầu tiên.
+workspaces:
+  backend: ~/projects/gap-web-backend
+  frontend: ~/projects/gap-web-frontend
+
+code_hints:
+  - "Backend Laravel (gap-web-backend): app/Services/, app/Http/Controllers/Api/<Role>/ (Candidate, Consultant, Compliance, Admin), app/Jobs/, app/Console/Commands/ (Artisan command)."
+  - "Frontend React/TS (gap-web-frontend): các bước Candidate Registration Journey (ví dụ .../Body/Body.tsx, FinancialInformation.tsx)."
+  - "Tích hợp bên thứ ba: MatchMaker (MM), GBG (ID/bank check), OnePay (tài khoản thay thế cho ứng viên không có UK bank)."
+
+database:
+  enabled: true
+  enabled_env: CRS_DB_ENABLED
+  engine: postgres
+  host_env: CRS_DB_HOST
+  port_env: CRS_DB_PORT
+  name_env: CRS_DB_NAME
+  user_env: CRS_DB_USER
+  password_env: CRS_DB_PASSWORD
+  statement_timeout_ms: 3000
+  ssh:
+    enabled_env: CRS_DB_SSH_ENABLED
+    host_env: CRS_DB_SSH_HOST
+    port_env: CRS_DB_SSH_PORT
+    user_env: CRS_DB_SSH_USER
+    key_path_env: CRS_DB_SSH_KEY_PATH
+    remote_host_env: CRS_DB_REMOTE_HOST
+    remote_port_env: CRS_DB_REMOTE_PORT
+
+logs:
+  - type: cloudwatch
+    log_group: /ecs/gap-production-ecs
+    region: eu-west-2
+    description: "Log backend production (ECS)"
+
+fix_priority: [ui, command, sql, code]
+knowledge_dir: knowledge
+
+# Ghi đè cấu hình agent chung (.env) cho riêng dự án này nếu cần, ví dụ:
+# agent:
+#   claude:
+#     model: opus

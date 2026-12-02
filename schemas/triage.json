@@ -9,12 +9,16 @@
     },
     "summary": {
       "type": "string",
-      "description": "Tóm tắt yêu cầu của client bằng Tiếng Việt ngắn gọn (1 câu)."
+      "description": "Tóm tắt yêu cầu của client ngắn gọn (1 câu), theo ngôn ngữ báo cáo trong prompt."
     },
     "project": {
       "type": "string",
-      "description": "Tên dự án/tính năng liên quan, ví dụ: CRS, MatchMaker, Welfare, Timesheet, Portal..."
+      "description": "Tên dự án/tính năng liên quan."
     }
   },
-  "required": ["is_issue", "summary", "project"]
+  "required": [
+    "is_issue",
+    "summary",
+    "project"
+  ]
 }

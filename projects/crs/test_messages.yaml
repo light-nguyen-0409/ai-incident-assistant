@@ -1,0 +1,13 @@
+# Tin nhắn mẫu thực tế để test thủ công: venv/bin/python manual_test.py --project crs
+- sender: Simone Blackburn
+  label: "Lỗi Gender khi move sang Matchmaker"
+  text: "Hi @phuong.nguyen - Would it be possible for someone to look into this one for me, when we try and move the following leventmusa66@yahoo.com to Matchmaker it comes back with an error saying unexpected error there is no Gender info. It also looks like the declaration page is marked as complete however there is no information saved in it."
+- sender: Simone Blackburn
+  label: "Link KID trên Page 29 bị thừa khoảng trắng"
+  text: "Hi @phuong.nguyen - Apologies we have just had this pop up, so was wondering if we can get someone to look at it. On Page 29 of the application pack we have the document that is proof that the KID has been viewed by the worker. Unfortunately the link on this document doesn't seem to be working as it has an extra space at the end of the first line. This is how it looks when its copied and pasted - https://issuu.com/gappersonnel/docs/01._kid_gphl_-_paye_cfs_13.04.26?fr=xKAE9_zMzMw"
+- sender: Simone Blackburn
+  label: "Lỗi Sharecode check"
+  text: "Hi @phuong.nguyen, Would it be possible for someone to look at the below error, this pops up when completing a sharecode check for fatimafaisal385@gmail.com . We have checked on the gov.uk website and it is coming through as expected. Cheers"
+- sender: Brian Halstead
+  label: "Hoãn lịch release (không phải lỗi, bot phải bỏ qua)"
+  text: "Hi Everyone, Apologies the update on the 1.6.9 release is so late in the day. I'm afraid we're going to have to push the release back to 7am UK time Wednesday 21st October. The marketing team are doing their best, but the notes aren't going to be ready in time for tomorrow morning."

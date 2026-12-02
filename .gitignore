@@ -7,7 +7,9 @@ venv/
 __pycache__/
 *.pyc
 
-# Runtime state
+# Runtime
+state/
+data/
 state.json
 state_*.json
 

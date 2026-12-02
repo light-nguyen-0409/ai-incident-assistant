@@ -1,0 +1,114 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "InvestigationReviewResult",
+  "type": "object",
+  "properties": {
+    "approved": {
+      "type": "boolean",
+      "description": "True nếu kết quả điều tra đã chính xác, đầy đủ bằng chứng code/DB/log và hướng xử lý an toàn. False nếu phát hiện sai sót, thiếu bằng chứng, nhầm file/hàm, SQL/code fix không an toàn hoặc cần bổ sung/chỉnh sửa."
+    },
+    "issues_found": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Danh sách các vấn đề phát hiện khi review (mảng rỗng [] nếu approved=true)."
+    },
+    "review_summary": {
+      "type": "string",
+      "description": "Tóm tắt ngắn gọn kết quả review (ngôn ngữ báo cáo)."
+    },
+    "updated_investigation": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Null nếu approved=true. Nếu approved=false, cung cấp toàn bộ kết quả điều tra đã được sửa và xác minh lại, đủ các trường như bản gốc (kể cả client_reply).",
+      "properties": {
+        "is_issue": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "error_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "final_root_cause": {
+          "type": "string"
+        },
+        "primary_file": {
+          "type": "string"
+        },
+        "verified_db_findings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "action_plan": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "detailed_explanation": {
+          "type": "string"
+        },
+        "need_user_input": {
+          "type": "boolean"
+        },
+        "question_for_client": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "full_markdown_report": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_reply": {
+          "type": "string"
+        },
+        "what_changed": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "root_cause_changed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "is_issue",
+        "summary",
+        "project",
+        "final_root_cause",
+        "primary_file",
+        "verified_db_findings",
+        "action_plan",
+        "detailed_explanation",
+        "need_user_input",
+        "client_reply"
+      ]
+    }
+  },
+  "required": [
+    "approved",
+    "issues_found",
+    "review_summary"
+  ]
+}

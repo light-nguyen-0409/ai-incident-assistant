@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "FollowupTriageResult",
+  "type": "object",
+  "properties": {
+    "category": {
+      "type": "string",
+      "enum": [
+        "more_info",
+        "still_broken",
+        "new_question",
+        "resolved",
+        "thanks",
+        "other"
+      ],
+      "description": "Loại reply mới của khách."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Tóm tắt reply mới (1 câu, ngôn ngữ báo cáo)."
+    }
+  },
+  "required": [
+    "category",
+    "summary"
+  ]
+}
