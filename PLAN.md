@@ -34,7 +34,7 @@ Nguyên tắc:
 1. AI chỉ đọc. Mọi hành động ghi đều phải có người duyệt, và **AI không bao giờ tự chạy SQL ghi dữ liệu**.
 2. Thứ tự ưu tiên cách xử lý: UI/role có sẵn → command có sẵn → SQL hotfix (chỉ khi bất khả kháng) → sửa code triệt để.
 3. Báo cáo nội bộ (tiếng Việt, chi tiết) và tin trả lời khách (tiếng Anh, ngắn, gửi được ngay trên Slack) là hai output riêng.
-   **Bot chỉ gợi ý tin trả lời qua DM cho dev, không bao giờ đăng vào channel/thread của khách.** Dev tự copy và trả lời khách.
+   **Bot chỉ gợi ý tin trả lời cho dev (qua DM hoặc channel nội bộ, xem 1.5), không bao giờ đăng vào channel/thread của khách.** Dev tự copy và trả lời khách.
 4. Chỉ đổi prompt hoặc model khi có bộ test đánh giá để so sánh (giai đoạn 2).
 
 ---
@@ -89,7 +89,13 @@ name: crs
 display_name: "CRS (GAP Personnel)"
 slack:
   channels: ["C058U2VNY2F"]
-  notify_user_ids: ["U0BU64R6VFH"]
+  report:                        # nơi nhận báo cáo, xem 1.5
+    mode: dm                     # dm | channel | both
+    dm_user_ids: ["U0BU64R6VFH"]
+    channel_id: ""               # channel NỘI BỘ của team, bắt buộc khi mode=channel/both
+    mention_user_ids: []         # tag ai khi đăng vào channel (để trống = không tag)
+  alerts:                        # cảnh báo vận hành (hết model, lỗi bot), tách khỏi báo cáo
+    dm_user_ids: ["U0BU64R6VFH"]
   team_user_ids: ["U0BU64R6VFH"]   # dev/nội bộ: reply của họ trong thread khách là dev_reply, không phải tin khách
   followup_days: 7
   resolve_reaction: white_check_mark
@@ -142,7 +148,7 @@ Ghi chú:
 - `schemas/investigation.json`: thêm trường `client_reply` (string). Đây là tin ngắn cho Slack, khoảng 3–6 câu, bằng `languages.client_reply`, **không** chứa tên file, bảng hay code nội bộ, và không lặp lại PII (email, tên đầy đủ) nếu không cần. Khi `need_user_input=true`, tin này chính là câu hỏi cho khách.
 - Bỏ mục C khỏi `full_markdown_report` (mục 4 chỉ còn A và B).
 - `schemas/review.json`: `updated_investigation` cũng có `client_reply`. Reviewer phải kiểm tra tin trả lời khớp với kết luận và đủ ngắn.
-- `notifier`: sau báo cáo, gửi **một tin DM riêng** cho dev, chỉ chứa `client_reply` trong code block để copy nhanh, kèm link tới tin gốc của khách (`chat.getPermalink`) để dev mở thread và tự trả lời. Bot không đăng gì vào channel khách.
+- `notifier`: sau báo cáo, gửi **một tin riêng** (reply trong thread của báo cáo, ở nơi nhận báo cáo theo 1.5), chỉ chứa `client_reply` trong code block để copy nhanh, kèm link tới tin gốc của khách (`chat.getPermalink`) để dev mở thread và tự trả lời. Bot không đăng gì vào channel khách.
 
 Ví dụ chuẩn, lấy từ ca thật ngày 2026-12-02:
 > Hi Brian, we've checked, and no reset is needed. The "No" was only saved as progress and never submitted, so the section isn't locked. Could you ask the candidate to log out and back in (or refresh the page), go to **Financial Information**, select **"Yes"**, enter their bank details and NI number, then click **Submit**? If they still can't enter it, send us a screenshot and we'll take a look. 🙏
@@ -153,7 +159,19 @@ Ví dụ chuẩn, lấy từ ca thật ngày 2026-12-02:
 
 - `main.py --project crs` chạy một dự án. `main.py --all` loop qua mọi thư mục `projects/*/` (bỏ `_template`) có `enabled: true`.
 - State tách theo dự án: `state/<project>.json`. State chỉ giữ cursor poll và `last_no_model_alert_ts`; tin đang xử lý dở (`pending` cũ) chuyển sang `incidents.status` (1.6). Mỗi channel có cursor riêng nếu dự án có nhiều channel.
-- Mỗi tin DM và báo cáo phải ghi rõ tên dự án.
+- Mỗi tin và báo cáo phải ghi rõ tên dự án.
+
+**Nơi nhận báo cáo (cấu hình `slack.report` trong `project.yaml`):**
+- `mode: dm`: như hiện tại, gửi DM cho từng user trong `dm_user_ids`.
+- `mode: channel`: đăng vào `channel_id` (channel nội bộ của team) để cả team cùng thấy. Có thể tag `mention_user_ids` ở tin đầu.
+- `mode: both`: gửi cả hai.
+- Tạo interface chung `ReportDestination` trong `core/notifier.py`, gồm `post`, `update`, `reply_in_thread`, `upload_file`, với hai cài đặt là DM và channel. Pipeline không biết mình đang gửi vào đâu.
+- Mọi tin của một ca nằm trong **cùng một thread** ở nơi nhận: tin "đang xử lý" là tin gốc (được sửa thành trạng thái cuối), báo cáo, tin gợi ý trả lời, follow-up (1.7) và feedback (2.1) đều là reply trong thread đó. Lưu `(destination, channel, ts)` của tin gốc vào incident. Nếu `mode=both` thì lưu cả hai.
+- **Guardrail:** khi load config, báo lỗi và không chạy nếu `report.channel_id` trùng với một channel khách trong `slack.channels`. Bot không bao giờ đăng báo cáo vào channel khách.
+- Bot phải là thành viên của channel nội bộ (`/invite @meow`). Nếu channel là private thì bot cần `groups:history` để đọc feedback trong thread, scope này đã có.
+- Cảnh báo vận hành (hết model, lỗi bot) đi theo `slack.alerts`, mặc định DM admin, để không làm loãng channel báo cáo.
+- Báo cáo đăng vào channel thì nhiều người xem được, nên áp dụng che PII (mục 6) cho cả nội dung báo cáo, không chỉ ở tầng tool.
+- `.env` giữ biến tương thích cũ (`SLACK_ADMIN_USER_ID`) làm mặc định cho `dm_user_ids` nếu yaml không khai báo.
 
 ### 1.6 Kho lưu sự cố (nền cho bộ nhớ và follow-up)
 
@@ -166,13 +184,13 @@ SQLite `data/incidents.db` (gitignore), truy cập qua `core/incident_store.py`:
   - `customer_message`: tin gốc và các reply của khách trong thread
   - `dev_reply`: reply của dev trong thread khách (chính là bản dev thực sự gửi)
   - `investigation`: kết quả điều tra/review (JSON đầy đủ + markdown report)
-  - `suggested_reply`: tin gợi ý đã DM cho dev
+  - `suggested_reply`: tin gợi ý đã gửi cho dev
   - `feedback`: xác nhận/sửa/sai từ dev (xem 2.1)
   - `resolution`: kết luận cuối và cách xử lý thật
 - Thêm bảng FTS5 trên `summary` + nội dung tin khách + root cause để tìm kiếm (dùng ở 2.2).
 - Lưu thêm `audit`: các query DB/log agent đã chạy trong mỗi lần điều tra (nếu lấy được từ output agent).
 
-Pipeline hiện tại ghi vào store ở mỗi bước: tạo incident khi triage `is_issue=true`, thêm event khi có kết quả điều tra/review và khi gửi DM. `state/<project>.json` chỉ còn giữ cursor poll; `pending` chuyển sang `incidents.status`.
+Pipeline hiện tại ghi vào store ở mỗi bước: tạo incident khi triage `is_issue=true`, thêm event khi có kết quả điều tra/review và khi gửi tin tới nơi nhận báo cáo. `state/<project>.json` chỉ còn giữ cursor poll; `pending` chuyển sang `incidents.status`.
 
 ### 1.7 Theo dõi reply trong thread (follow-up)
 
@@ -184,14 +202,14 @@ Vấn đề hiện tại: khách thường trả lời thêm trong thread (bổ 
   - reply của dev (user ID nằm trong `slack.team_user_ids` của `project.yaml`) → lưu `dev_reply`, **không** điều tra lại;
   - reply của khách → lưu `customer_message`, rồi chạy bước triage nhỏ: *thêm thông tin / vẫn lỗi / câu hỏi mới / xác nhận đã ổn / chỉ cảm ơn*.
 - Gom reply (debounce): chỉ xử lý khi thread im lặng ≥ N phút (mặc định 5), tránh điều tra từng tin khi khách gõ nhiều tin liền.
-- *Xác nhận đã ổn* hoặc *chỉ cảm ơn* → không điều tra. Chỉ DM ngắn "khách xác nhận đã ổn" và gợi ý đóng ca.
+- *Xác nhận đã ổn* hoặc *chỉ cảm ơn* → không điều tra. Chỉ gửi tin ngắn "khách xác nhận đã ổn" vào thread báo cáo và gợi ý đóng ca.
 - Các loại còn lại → chạy **follow-up investigation**.
 
 **Follow-up investigation:**
 - Prompt mới `prompts/followup.md`, context gồm: tin gốc, kết quả điều tra trước (JSON + markdown), toàn bộ transcript thread (đánh dấu khách/dev, theo thứ tự thời gian), và các reply mới cần xử lý.
 - Output (schema `schemas/followup.json`): `what_changed` (thông tin mới làm thay đổi gì so với kết luận trước), `updated_root_cause` (null nếu không đổi), `additional_findings`, `updated_action_plan`, `client_reply`, `need_user_input`, `full_markdown_report` (bản đầy đủ mới, để thay file `.md` cũ).
 - Review áp dụng như điều tra lần đầu.
-- DM cho dev: reply **trong thread DM của báo cáo cũ** (dùng `ts` của DM báo cáo đã lưu), gồm tóm tắt thay đổi + `client_reply` mới trong code block + link thread khách + file `.md` cập nhật.
+- Gửi cho dev: reply **trong thread của báo cáo cũ** ở nơi nhận báo cáo (dùng `ts` đã lưu), gồm tóm tắt thay đổi + `client_reply` mới trong code block + link thread khách + file `.md` cập nhật.
 - Tối ưu (tùy chọn): Claude CLI trả về `session_id`. Lưu vào `incidents.agent_session_id` và follow-up bằng `--resume` để agent nhớ những gì đã đọc. Luôn có đường dự phòng là dựng lại context từ store, vì session có thể hết hạn hoặc agent khác (agy) không hỗ trợ.
 
 **Kích hoạt thủ công** (cho thread cũ hoặc ca bot chưa từng xử lý):
@@ -202,7 +220,7 @@ Vấn đề hiện tại: khách thường trả lời thêm trong thread (bổ 
 - Dev thả reaction ✅ (cấu hình được) vào tin gốc của khách → `status=resolved`. Bot đọc reaction qua polling (`reactions.get`), không cần Socket Mode.
 - Hết `followup_until` mà không có reply mới → tự `resolved`, đánh dấu `auto_closed`.
 
-Scope Slack cần thêm: `reactions:read`; `im:history` nếu đọc reply trong DM (2.1).
+Scope Slack: đã đủ (user token có `groups:history`, `reactions:read`, `im:history`; bot token đã thêm `im:history`, `groups:history`, có sẵn `reactions:read`, `chat:write.public`). Bot **không** được mời vào channel khách; đọc channel khách vẫn bằng user token.
 
 ### 1.8 Tiêu chí hoàn thành giai đoạn 1
 
@@ -223,11 +241,11 @@ Scope Slack cần thêm: `reactions:read`; `im:history` nếu đọc reply trong
 Bot **không** đăng vào channel khách. Feedback lấy từ những tín hiệu dev vẫn tạo ra khi làm việc bình thường, đọc bằng polling:
 
 - **Bản dev thực sự gửi khách**: đã có sẵn từ `dev_reply` trong thread (1.7). So với `suggested_reply` để biết dev dùng nguyên, sửa ít hay viết lại.
-- **Đúng/sai của kết luận**: dev reply trong thread DM của báo cáo, ví dụ:
-  - `ok` hoặc reaction 👍 trên DM báo cáo → kết luận đúng;
+- **Đúng/sai của kết luận**: dev reply trong thread báo cáo (DM hoặc channel nội bộ), ví dụ:
+  - `ok` hoặc reaction 👍 trên tin báo cáo → kết luận đúng;
   - `sai: <kết luận và cách xử lý đúng>` → lưu `feedback` + `resolution`;
   - `note: <ghi chú>` → lưu thêm thông tin cho ca.
-  Bot đọc thread DM bằng `conversations.replies` (cần `im:history`).
+  Bot đọc thread bằng `conversations.replies` (`im:history` cho DM, `groups:history`/`channels:history` cho channel). Ở channel, chỉ tính feedback của user trong `team_user_ids`.
 - **Đóng ca**: reaction ✅ trên tin gốc của khách (1.7).
 - Ca chỉ được coi là **đã xác nhận** (dùng cho 2.2 và eval) khi có feedback `ok`/`sai` hoặc có `resolution`.
 
@@ -273,7 +291,7 @@ Slack vẫn là kênh thông báo chính. Web UI chỉ bổ trợ cho những vi
 - Stack: FastAPI + Jinja/HTMX (render ở server), cùng repo Python.
 - Trang mỗi ca: báo cáo đầy đủ, dòng thời gian thread (khách/dev/AI), các query DB/log agent đã chạy, form feedback, các ca tương tự.
 - Danh sách và tìm kiếm ca, sửa knowledge/runbook, kết quả eval, dashboard.
-- DM Slack thêm link "Xem chi tiết" tới trang của ca.
+- Tin báo cáo trên Slack thêm link "Xem chi tiết" tới trang của ca.
 - Bắt buộc có đăng nhập (Sign in with Slack hoặc chỉ truy cập qua VPN/mạng nội bộ) vì hiển thị dữ liệu production. Chạy trên server cố định.
 
 Hành động và thống kê:
